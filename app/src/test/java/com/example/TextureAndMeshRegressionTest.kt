@@ -236,4 +236,36 @@ class TextureAndMeshRegressionTest {
     fun vulkanBridge_handles_missing_native_library_in_jvm_safely() {
         assertFalse(VulkanBridge.isAvailable())
     }
+
+    @Test
+    fun worldPrebuild_clearsDirtyChunks_and_graphicsQualityScalesValid() {
+        val world = VoxelWorld(seed = 2026L, worldType = "flat")
+        var lastDone = 0
+        var lastTotal = 0
+        world.buildDirtyChunksWithProgress { done, total ->
+            lastDone = done
+            lastTotal = total
+        }
+        assertTrue(lastTotal > 0)
+        assertEquals(lastTotal, lastDone)
+        assertTrue(world.getAllChunks().none { it.isDirty })
+
+        // Verify GraphicsQuality presets stay within valid resolution range
+        for (q in com.example.game.engine.GraphicsQuality.values()) {
+            assertTrue("${q.name} scale in valid range", q.resolutionScale in 0.45f..1.0f)
+        }
+
+        // Verify FastFloatList direct buffer reuse preserves contents cleanly
+        val list = com.example.game.engine.FastFloatList(8)
+        list.add(1f); list.add(2f); list.add(3f); list.add(4f)
+        val firstBuf = list.toDirectBuffer()
+        assertEquals(4, firstBuf.remaining())
+        list.clear()
+        list.add(9f); list.add(8f)
+        val secondBuf = list.toDirectBuffer(firstBuf)
+        assertTrue(firstBuf === secondBuf)
+        assertEquals(2, secondBuf.remaining())
+        assertEquals(9f, secondBuf.get(0), 0.001f)
+        assertEquals(8f, secondBuf.get(1), 0.001f)
+    }
 }

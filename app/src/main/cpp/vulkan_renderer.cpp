@@ -943,7 +943,7 @@ bool VulkanRenderer::createPipelines() {
     ok = ok && makePipe(PIPE_ENTITY_OPAQUE, entityVert, voxelFrag, 36, entityAttribs, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, true, false, false);
     ok = ok && makePipe(PIPE_ENTITY_TRANSLUCENT, entityVert, voxelFrag, 36, entityAttribs, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, true, true, false);
     ok = ok && makePipe(PIPE_SKY_COLOR_NO_DEPTH_WRITE, skyColVert, skyColFrag, 28, skyColAttribs, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, false, true, false);
-    ok = ok && makePipe(PIPE_CLOUDS_COLOR, skyColVert, skyColFrag, 28, skyColAttribs, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, true, true, false);
+    ok = ok && makePipe(PIPE_CLOUDS_COLOR, skyColVert, skyColFrag, 28, skyColAttribs, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, false, true, false);
     ok = ok && makePipe(PIPE_SKY_TEX, skyTexVert, skyTexFrag, 20, skyTexAttribs, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, false, true, false);
     ok = ok && makePipe(PIPE_WIREFRAME, wfVert, wfFrag, 12, wfAttribs, VK_PRIMITIVE_TOPOLOGY_LINE_LIST, true, true, true);
 

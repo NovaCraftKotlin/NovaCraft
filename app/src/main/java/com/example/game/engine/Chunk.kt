@@ -13,6 +13,10 @@ class FastFloatList(initialCapacity: Int = 16384) {
     var size = 0
         private set
 
+    fun clear() {
+        size = 0
+    }
+
     fun add(f: Float) {
         if (size >= data.size) {
             data = data.copyOf(data.size * 2)
@@ -20,12 +24,19 @@ class FastFloatList(initialCapacity: Int = 16384) {
         data[size++] = f
     }
 
-    fun toDirectBuffer(): FloatBuffer {
-        val buf = ByteBuffer.allocateDirect(size * 4)
-            .order(ByteOrder.nativeOrder())
-            .asFloatBuffer()
+    fun toDirectBuffer(reuse: FloatBuffer? = null): FloatBuffer {
+        val buf = if (reuse != null && reuse.capacity() >= size) {
+            reuse.clear()
+            reuse
+        } else {
+            // Allocate slightly larger capacity to minimize future reallocations when blocks change
+            val allocFloats = maxOf(size, (size * 5) / 4)
+            ByteBuffer.allocateDirect(allocFloats * 4)
+                .order(ByteOrder.nativeOrder())
+                .asFloatBuffer()
+        }
         buf.put(data, 0, size)
-        buf.position(0)
+        buf.flip()
         return buf
     }
 }
@@ -45,6 +56,18 @@ class Chunk(val chunkX: Int, val chunkZ: Int) {
         const val TOTAL_BLOCKS = SIZE_X * SIZE_Z * HEIGHT
         const val FLOATS_PER_VERTEX = 11 // x, y, z, nx, ny, nz, u, v, ao, skyLight, blockLight
         const val ENTITY_FLOATS_PER_VERTEX = 9 // x, y, z, nx, ny, nz, u, v, ao
+
+        private val threadScratch = object : ThreadLocal<MeshScratch>() {
+            override fun initialValue(): MeshScratch = MeshScratch()
+        }
+    }
+
+    private class MeshScratch {
+        val opaqueFloats = FastFloatList(16384)
+        val transFloats = FastFloatList(4096)
+        val cAo = FloatArray(4)
+        val cSky = FloatArray(4)
+        val cBlk = FloatArray(4)
     }
 
     val blocks = ByteArray(TOTAL_BLOCKS)
@@ -60,7 +83,14 @@ class Chunk(val chunkX: Int, val chunkZ: Int) {
     var translucentBuffer: FloatBuffer? = null
     var translucentVertexCount = 0
 
+    @Volatile
     var meshVersion = 0
+
+    @Volatile
+    var uploadedVulkanEpoch = -1
+
+    @Volatile
+    var uploadedVulkanVersion = -1
 
     inline fun getIndex(x: Int, y: Int, z: Int): Int {
         return (y * SIZE_Z + z) * SIZE_X + x
@@ -236,19 +266,22 @@ class Chunk(val chunkX: Int, val chunkZ: Int) {
     }
 
     /**
-     * Builds OpenGL vertex buffers using Hidden-Face Culling, smooth 4-corner AO with diagonal flip,
+     * Builds OpenGL/Vulkan vertex buffers using Hidden-Face Culling, smooth 4-corner AO with diagonal flip,
      * and dual-channel skyLight/blockLight vertex data.
      */
     fun buildMesh(world: VoxelWorld) {
-        val opaqueFloats = FastFloatList(10240)
-        val transFloats = FastFloatList(2048)
+        val scratch = threadScratch.get()!!
+        val opaqueFloats = scratch.opaqueFloats
+        val transFloats = scratch.transFloats
+        opaqueFloats.clear()
+        transFloats.clear()
 
         val worldBaseX = chunkX * SIZE_X
         val worldBaseZ = chunkZ * SIZE_Z
 
-        val cAo = FloatArray(4)
-        val cSky = FloatArray(4)
-        val cBlk = FloatArray(4)
+        val cAo = scratch.cAo
+        val cSky = scratch.cSky
+        val cBlk = scratch.cBlk
 
         for (y in 0 until HEIGHT) {
             for (z in 0 until SIZE_Z) {
@@ -465,10 +498,10 @@ class Chunk(val chunkX: Int, val chunkZ: Int) {
         }
 
         opaqueVertexCount = opaqueFloats.size / FLOATS_PER_VERTEX
-        opaqueBuffer = if (opaqueVertexCount > 0) opaqueFloats.toDirectBuffer() else null
+        opaqueBuffer = if (opaqueVertexCount > 0) opaqueFloats.toDirectBuffer(opaqueBuffer) else null
 
         translucentVertexCount = transFloats.size / FLOATS_PER_VERTEX
-        translucentBuffer = if (translucentVertexCount > 0) transFloats.toDirectBuffer() else null
+        translucentBuffer = if (translucentVertexCount > 0) transFloats.toDirectBuffer(translucentBuffer) else null
 
         meshVersion++
         isDirty = false

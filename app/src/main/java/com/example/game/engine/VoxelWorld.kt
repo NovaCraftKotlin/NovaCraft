@@ -63,6 +63,12 @@ class VoxelWorld(
     var worldEpoch: Int = 0
     private val lightingLock = Any()
 
+    // Reusable lighting BFS scratch arrays (allocated lazily inside lightingLock)
+    private var lightBlockIds: ByteArray? = null
+    private var lightSkyOut: ByteArray? = null
+    private var lightBlkOut: ByteArray? = null
+    private var lightQueue: IntArray? = null
+
     val SEA_LEVEL = 20
     val WORLD_RADIUS = 2 // -2..2 in chunk coords = 5x5 = 25 chunks (80x80 blocks)
 
@@ -160,9 +166,12 @@ class VoxelWorld(
             val sizeY = Chunk.HEIGHT
             val totalCells = sizeXZ * sizeY * sizeXZ
 
-            val blockIds = ByteArray(totalCells)
-            val skyOut = ByteArray(totalCells)
-            val blkOut = ByteArray(totalCells)
+            val blockIds = lightBlockIds?.takeIf { it.size == totalCells }
+                ?: ByteArray(totalCells).also { lightBlockIds = it }
+            val skyOut = lightSkyOut?.takeIf { it.size == totalCells }?.also { it.fill(0) }
+                ?: ByteArray(totalCells).also { lightSkyOut = it }
+            val blkOut = lightBlkOut?.takeIf { it.size == totalCells }?.also { it.fill(0) }
+                ?: ByteArray(totalCells).also { lightBlkOut = it }
 
             fun idx(wx: Int, wy: Int, wz: Int): Int {
                 val gx = wx - minW
@@ -199,7 +208,8 @@ class VoxelWorld(
                 }
             }
 
-            val queue = IntArray(totalCells)
+            val queue = lightQueue?.takeIf { it.size == totalCells }
+                ?: IntArray(totalCells).also { lightQueue = it }
             var head = 0
             var tail = 0
 
@@ -492,6 +502,25 @@ class VoxelWorld(
         redstoneEngine.rebuildFromWorld(this)
         recomputeLighting()
         worldEpoch++
+    }
+
+    /**
+     * Pre-builds all dirty chunk meshes off the UI thread so entering a world renders immediately
+     * without spawn-in frame drops. Reports (completed, total) progress for the loading screen.
+     */
+    fun buildDirtyChunksWithProgress(onProgress: (Int, Int) -> Unit = { _, _ -> }) {
+        ensureLightingReady()
+        val dirty = chunks.values.filter { it.isDirty }
+            .sortedBy { it.chunkX * it.chunkX + it.chunkZ * it.chunkZ }
+        val total = dirty.size
+        if (total == 0) {
+            onProgress(1, 1)
+            return
+        }
+        dirty.forEachIndexed { index, chunk ->
+            chunk.buildMesh(this)
+            onProgress(index + 1, total)
+        }
     }
 
     private fun buildWorldChunks(): HashMap<Long, Chunk> {

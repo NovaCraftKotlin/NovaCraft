@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.game.engine.CameraPerspective
+import com.example.game.engine.GraphicsQuality
 
 enum class SettingsCategory(val label: String, val icon: ImageVector) {
     TOUCH("Touch", Icons.Default.TouchApp),
@@ -83,6 +84,8 @@ fun GameSettingsDialog(
     onAlwaysDayToggle: (Boolean) -> Unit,
     cameraPerspective: CameraPerspective,
     onCameraPerspectiveChange: (CameraPerspective) -> Unit,
+    graphicsQuality: GraphicsQuality = GraphicsQuality.BALANCED,
+    onGraphicsQualityChange: (GraphicsQuality) -> Unit = {},
     graphicsApiLabel: String = "Vulkan 1.0",
     onRegenerateWorld: (() -> Unit)? = null,
     onBackToPause: (() -> Unit)? = null,
@@ -309,6 +312,32 @@ fun GameSettingsDialog(
                                                 testTag = "view_bobbing_switch"
                                             )
 
+                                            // Render Resolution Quality Selector
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(McColors.DarkInsetBg)
+                                                    .padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Graphics Quality (Resolution Scale)",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = Color.White
+                                                )
+                                                Text(
+                                                    text = "Lower resolution boosts FPS on 4 GB devices",
+                                                    fontSize = 11.sp,
+                                                    color = McColors.TextMuted
+                                                )
+                                                GraphicsQualityOptions(
+                                                    selected = graphicsQuality,
+                                                    onSelect = onGraphicsQualityChange,
+                                                    isRow = !isCompactWidth
+                                                )
+                                            }
+
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -390,7 +419,7 @@ fun GameSettingsDialog(
                                                     color = McColors.TextMuted
                                                 )
                                                 Text(
-                                                    text = "NovaCraft v1.0.0",
+                                                    text = "NovaCraft v1.1.0",
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     fontFamily = FontFamily.Monospace,
@@ -694,6 +723,47 @@ private fun CameraOptionChip(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+@Composable
+private fun GraphicsQualityOptions(
+    selected: GraphicsQuality,
+    onSelect: (GraphicsQuality) -> Unit,
+    isRow: Boolean
+) {
+    if (isRow) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            for (quality in GraphicsQuality.values()) {
+                CameraOptionChip(
+                    label = quality.label,
+                    isSelected = selected == quality,
+                    onClick = { onSelect(quality) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("graphics_quality_${quality.name.lowercase()}")
+                )
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            for (quality in GraphicsQuality.values()) {
+                CameraOptionChip(
+                    label = quality.label,
+                    isSelected = selected == quality,
+                    onClick = { onSelect(quality) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("graphics_quality_${quality.name.lowercase()}")
+                )
+            }
         }
     }
 }

@@ -189,7 +189,7 @@ fun MainMenuScreen(
                                 .padding(horizontal = 12.dp, vertical = 4.dp)
                         ) {
                             MinecraftShadowText(
-                                text = "VULKAN EDITION • 1.0.0",
+                                text = "VULKAN EDITION • 1.1.0",
                                 fontSize = if (isCompactHeight) 10.sp else 11.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontFamily = FontFamily.Monospace,
@@ -243,7 +243,7 @@ fun MainMenuScreen(
                         .padding(horizontal = 12.dp, vertical = 4.dp)
                 ) {
                     MinecraftShadowText(
-                        text = "NovaCraft v1.0.0",
+                        text = "NovaCraft v1.1.0",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,

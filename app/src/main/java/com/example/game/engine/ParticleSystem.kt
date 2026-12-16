@@ -142,6 +142,7 @@ class ParticleSystem {
      */
     fun update(deltaSec: Float, world: VoxelWorld) {
         val dt = deltaSec.coerceIn(0.001f, 0.05f)
+        var anyActive = false
 
         for (p in particles) {
             if (!p.active) continue
@@ -151,6 +152,8 @@ class ParticleSystem {
                 p.active = false
                 continue
             }
+
+            anyActive = true
 
             // Apply gravity
             p.vy -= GRAVITY * dt
@@ -178,7 +181,12 @@ class ParticleSystem {
             }
         }
 
-        // Rebuild dynamic mesh
+        if (!anyActive) {
+            activeVertexCount = 0
+            return
+        }
+
+        // Rebuild dynamic mesh only when particles are visible
         rebuildMesh()
     }
 

@@ -105,11 +105,28 @@ fun GameControlsOverlay(
     }
 
     LaunchedEffect(renderer, player) {
+        var lastX = Int.MIN_VALUE
+        var lastY = Int.MIN_VALUE
+        var lastZ = Int.MIN_VALUE
+        var lastBlock: BlockType? = null
+        var lastLabel: String? = null
         while (true) {
             val hit = renderer.currentRaycastHit
-            uiInteractHit = hit
-            uiInteractLabel = renderer.getInteractionPrompt(hit)
-            delay(85L)
+            val label = renderer.getInteractionPrompt(hit)
+            val hx = hit?.hitX ?: Int.MIN_VALUE
+            val hy = hit?.hitY ?: Int.MIN_VALUE
+            val hz = hit?.hitZ ?: Int.MIN_VALUE
+            val hb = hit?.block
+            if (hx != lastX || hy != lastY || hz != lastZ || hb != lastBlock || label != lastLabel) {
+                lastX = hx
+                lastY = hy
+                lastZ = hz
+                lastBlock = hb
+                lastLabel = label
+                uiInteractHit = hit
+                uiInteractLabel = label
+            }
+            delay(90L)
         }
     }
 

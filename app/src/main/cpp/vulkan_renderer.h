@@ -90,8 +90,8 @@ public:
 
 private:
     static constexpr int MAX_FRAMES_IN_FLIGHT = 2;
-    static constexpr VkDeviceSize DYNAMIC_VB_SIZE = 6 * 1024 * 1024;
-    static constexpr VkDeviceSize DYNAMIC_UBO_SIZE = 256 * 1024;
+    static constexpr VkDeviceSize DYNAMIC_VB_SIZE = 2 * 1024 * 1024;
+    static constexpr VkDeviceSize DYNAMIC_UBO_SIZE = 64 * 1024;
 
     std::mutex mutex_;
 

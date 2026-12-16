@@ -12,17 +12,12 @@ import android.os.VibratorManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -31,13 +26,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -50,6 +40,7 @@ import com.example.game.engine.BlockType
 import com.example.game.engine.CameraPerspective
 import com.example.game.engine.CowSkin
 import com.example.game.engine.GameRenderer
+import com.example.game.engine.GraphicsQuality
 import com.example.game.engine.InventoryHelper
 import com.example.game.engine.ItemStack
 import com.example.game.engine.Player
@@ -60,6 +51,7 @@ import com.example.game.engine.VulkanBridge
 import com.example.game.engine.VulkanGameSurfaceView
 import com.example.game.engine.WorldSaveData
 import com.example.game.engine.WorldSaveManager
+import com.example.game.ui.AstaraSplashScreen
 import com.example.game.ui.ChestDialog
 import com.example.game.ui.CraftingTableDialog
 import com.example.game.ui.CreateWorldScreen
@@ -70,15 +62,21 @@ import com.example.game.ui.GamePauseDialog
 import com.example.game.ui.GameSettingsDialog
 import com.example.game.ui.InventorySlotRef
 import com.example.game.ui.MainMenuScreen
+import com.example.game.ui.WorldLoadMode
+import com.example.game.ui.WorldLoadingScreen
 import com.example.game.ui.WorldsScreen
 import com.example.ui.theme.MyApplicationTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class AppScreen {
+    SPLASH,
     MAIN_MENU,
     WORLDS,
     CREATE_WORLD,
@@ -130,17 +128,38 @@ class MainActivity : ComponentActivity() {
             renderer.activeGraphicsApi = VulkanBridge.getDeviceInfo()
         }
 
-        // Preload texture atlases and initial panorama terrain off the main thread
+        val startupProgress = MutableStateFlow(0.08f)
+        val startupStatus = MutableStateFlow("Starting NovaCraft engine...")
+        val startupReady = MutableStateFlow(false)
+
+        // Preload texture atlases and initial world off the main thread while Astara Studios splash shows
         lifecycleScope.launch(Dispatchers.Default) {
+            startupStatus.value = "Loading block & item atlas..."
+            startupProgress.value = 0.25f
             TextureAtlas.preload()
+
+            startupStatus.value = "Loading character & mob skins..."
+            startupProgress.value = 0.45f
             SteveSkin.preload()
             CowSkin.preload()
+
+            startupStatus.value = "Preparing voxel world engine..."
+            startupProgress.value = 0.68f
             world.generateWorld()
             renderer.mobManager.spawnInitialCows(world)
             if (renderer.isPanoramaMode) {
                 val topY = world.getTopSolidBlockY(0, 0).toFloat()
                 player.posY = topY + 1.0f
             }
+
+            startupStatus.value = "Building initial chunk meshes..."
+            world.buildDirtyChunksWithProgress { done, total ->
+                startupProgress.value = 0.70f + 0.28f * (done.toFloat() / total.coerceAtLeast(1))
+            }
+
+            startupStatus.value = "Ready!"
+            startupProgress.value = 1.0f
+            startupReady.value = true
         }
 
         // 4. Setup Haptic Feedback
@@ -161,6 +180,9 @@ class MainActivity : ComponentActivity() {
                     useVulkan = vulkanAvailable,
                     useEs3 = supportsEs3,
                     vulkanFeature = vulkanFeature,
+                    startupProgressFlow = startupProgress,
+                    startupStatusFlow = startupStatus,
+                    startupReadyFlow = startupReady,
                     onVibrate = { durationMs ->
                         vibrator?.let { v ->
                             if (v.hasVibrator()) {
@@ -219,6 +241,9 @@ fun NovaCraftApp(
     useVulkan: Boolean = true,
     useEs3: Boolean = false,
     vulkanFeature: Boolean = false,
+    startupProgressFlow: StateFlow<Float> = MutableStateFlow(1f),
+    startupStatusFlow: StateFlow<String> = MutableStateFlow("Ready!"),
+    startupReadyFlow: StateFlow<Boolean> = MutableStateFlow(true),
     onVibrate: (Long) -> Unit,
     onRegisterSaveHook: ((() -> Unit)?) -> Unit
 ) {
@@ -230,9 +255,15 @@ fun NovaCraftApp(
     var vulkanSurfaceViewRef by remember { mutableStateOf<VulkanGameSurfaceView?>(null) }
     var glSurfaceViewRef by remember { mutableStateOf<GLSurfaceView?>(null) }
 
-    // Screen navigation
-    var currentScreen by remember { mutableStateOf(AppScreen.MAIN_MENU) }
-    var isLoadingWorld by remember { mutableStateOf(false) }
+    // Screen navigation & Loading states
+    var currentScreen by remember { mutableStateOf(AppScreen.SPLASH) }
+    var worldLoadMode by remember { mutableStateOf<WorldLoadMode?>(null) }
+    var worldLoadName by remember { mutableStateOf("") }
+    var worldLoadProgress by remember { mutableFloatStateOf(0f) }
+    var worldLoadStage by remember { mutableStateOf("") }
+
+    val rawStartupProgress by startupProgressFlow.collectAsState()
+    val startupStatusText by startupStatusFlow.collectAsState()
 
     // Active world state
     var activeWorldData by remember { mutableStateOf<WorldSaveData?>(null) }
@@ -262,6 +293,36 @@ fun NovaCraftApp(
     var viewBobbingEnabled by remember { mutableStateOf(true) }
     var alwaysDayEnabled by remember { mutableStateOf(false) }
     var cameraPerspective by remember { mutableStateOf(CameraPerspective.FIRST_PERSON) }
+    var graphicsQuality by remember { mutableStateOf(GraphicsQuality.BALANCED) }
+
+    LaunchedEffect(Unit) {
+        if (currentScreen == AppScreen.SPLASH) {
+            delay(1750L)
+            startupReadyFlow.first { it }
+            currentScreen = AppScreen.MAIN_MENU
+        }
+    }
+
+    LaunchedEffect(graphicsQuality, vulkanSurfaceViewRef, glSurfaceViewRef, activeVulkanMode) {
+        val scale = graphicsQuality.resolutionScale
+        vulkanSurfaceViewRef?.resolutionScale = scale
+        glSurfaceViewRef?.let { gl ->
+            val w = gl.width
+            val h = gl.height
+            if (w > 0 && h > 0) {
+                renderer.touchViewWidth = w
+                renderer.touchViewHeight = h
+                if (scale >= 0.99f) {
+                    gl.holder.setSizeFromLayout()
+                } else {
+                    gl.holder.setFixedSize(
+                        (w * scale).toInt().coerceAtLeast(320),
+                        (h * scale).toInt().coerceAtLeast(240)
+                    )
+                }
+            }
+        }
+    }
 
     // Helper to persist current world data
     fun saveCurrentWorld() {
@@ -449,6 +510,7 @@ fun NovaCraftApp(
                         }
                     ).apply {
                         setZOrderMediaOverlay(false)
+                        resolutionScale = graphicsQuality.resolutionScale
                         renderContinuous = (currentScreen == AppScreen.IN_GAME)
                         vulkanSurfaceViewRef = this
                     }
@@ -468,6 +530,24 @@ fun NovaCraftApp(
                         } else {
                             GLSurfaceView.RENDERMODE_WHEN_DIRTY
                         }
+                        addOnLayoutChangeListener { v, left, top, right, bottom, _, _, _, _ ->
+                            val w = right - left
+                            val h = bottom - top
+                            if (w > 0 && h > 0) {
+                                renderer.touchViewWidth = w
+                                renderer.touchViewHeight = h
+                                val scale = graphicsQuality.resolutionScale
+                                val holder = (v as GLSurfaceView).holder
+                                if (scale >= 0.99f) {
+                                    holder.setSizeFromLayout()
+                                } else {
+                                    holder.setFixedSize(
+                                        (w * scale).toInt().coerceAtLeast(320),
+                                        (h * scale).toInt().coerceAtLeast(240)
+                                    )
+                                }
+                            }
+                        }
                         glSurfaceViewRef = this
                     }
                 },
@@ -477,6 +557,13 @@ fun NovaCraftApp(
 
         // ---------------- 2. TOP-LEVEL SCREEN NAVIGATION ----------------
         when (currentScreen) {
+            AppScreen.SPLASH -> {
+                AstaraSplashScreen(
+                    progress = rawStartupProgress,
+                    statusText = startupStatusText
+                )
+            }
+
             AppScreen.MAIN_MENU -> {
                 MainMenuScreen(
                     onPlayGame = {
@@ -491,18 +578,28 @@ fun NovaCraftApp(
             AppScreen.WORLDS -> {
                 WorldsScreen(
                     onPlayWorld = { meta ->
-                        if (isLoadingWorld) return@WorldsScreen
-                        isLoadingWorld = true
+                        if (worldLoadMode != null) return@WorldsScreen
+                        worldLoadMode = WorldLoadMode.LOADING
+                        worldLoadName = meta.name
+                        worldLoadProgress = 0.08f
+                        worldLoadStage = "Reading saved world..."
                         coroutineScope.launch {
                             val data = withContext(Dispatchers.IO) {
                                 WorldSaveManager.loadWorldData(context, meta.id)
                                     ?: WorldSaveManager.createNewWorld(context, meta.name, meta.type, meta.seed)
                             }
+                            worldLoadProgress = 0.28f
+                            worldLoadStage = "Restoring terrain & blocks..."
                             withContext(Dispatchers.Default) {
                                 world.resetWith(data.metadata.seed, data.metadata.type, data.blockDeltas)
                                 world.containers.importChests(data.chests)
                                 world.containers.importFurnaces(data.furnaces)
                                 renderer.mobManager.spawnInitialCows(world)
+                                worldLoadProgress = 0.50f
+                                worldLoadStage = "Building world meshes..."
+                                world.buildDirtyChunksWithProgress { done, total ->
+                                    worldLoadProgress = 0.50f + 0.50f * (done.toFloat() / total.coerceAtLeast(1))
+                                }
                             }
                             activeWorldData = data
 
@@ -524,8 +621,9 @@ fun NovaCraftApp(
                                 if (it.isEmpty) BlockType.AIR else it.type
                             }
 
-                            isLoadingWorld = false
+                            worldLoadProgress = 1.0f
                             currentScreen = AppScreen.IN_GAME
+                            worldLoadMode = null
                         }
                     },
                     onCreateNewWorld = {
@@ -545,8 +643,11 @@ fun NovaCraftApp(
             AppScreen.CREATE_WORLD -> {
                 CreateWorldScreen(
                     onWorldCreated = { newWorldData ->
-                        if (isLoadingWorld) return@CreateWorldScreen
-                        isLoadingWorld = true
+                        if (worldLoadMode != null) return@CreateWorldScreen
+                        worldLoadMode = WorldLoadMode.GENERATING
+                        worldLoadName = newWorldData.metadata.name
+                        worldLoadProgress = 0.12f
+                        worldLoadStage = "Generating terrain & biomes..."
                         coroutineScope.launch {
                             val topY = withContext(Dispatchers.Default) {
                                 world.resetWith(
@@ -554,7 +655,14 @@ fun NovaCraftApp(
                                     newWorldData.metadata.type,
                                     newWorldData.blockDeltas
                                 )
+                                worldLoadProgress = 0.42f
+                                worldLoadStage = "Populating wildlife & light..."
                                 renderer.mobManager.spawnInitialCows(world)
+                                worldLoadProgress = 0.50f
+                                worldLoadStage = "Building chunk meshes..."
+                                world.buildDirtyChunksWithProgress { done, total ->
+                                    worldLoadProgress = 0.50f + 0.50f * (done.toFloat() / total.coerceAtLeast(1))
+                                }
                                 world.getTopSolidBlockY(0, 0).toFloat()
                             }
                             activeWorldData = newWorldData
@@ -574,8 +682,9 @@ fun NovaCraftApp(
                             selectedSlotIndex = 0
                             renderer.currentHeldBlock = BlockType.AIR
 
-                            isLoadingWorld = false
+                            worldLoadProgress = 1.0f
                             currentScreen = AppScreen.IN_GAME
+                            worldLoadMode = null
                         }
                     },
                     onCancel = {
@@ -767,6 +876,10 @@ fun NovaCraftApp(
                     cameraPerspective = perspective
                     renderer.cameraPerspective = perspective
                 },
+                graphicsQuality = graphicsQuality,
+                onGraphicsQualityChange = { quality ->
+                    graphicsQuality = quality
+                },
                 graphicsApiLabel = "${renderer.activeGraphicsApi} (${
                     when {
                         activeVulkanMode -> "Vulkan native"
@@ -776,18 +889,29 @@ fun NovaCraftApp(
                 })",
                 onRegenerateWorld = if (currentScreen == AppScreen.IN_GAME) {
                     {
-                        if (!isLoadingWorld) {
-                            isLoadingWorld = true
+                        if (worldLoadMode == null) {
+                            worldLoadMode = WorldLoadMode.GENERATING
+                            worldLoadName = activeWorldData?.metadata?.name ?: "NovaCraft World"
+                            worldLoadProgress = 0.15f
+                            worldLoadStage = "Generating new terrain..."
                             coroutineScope.launch {
                                 val newTopY = withContext(Dispatchers.Default) {
                                     world.generateWorld()
+                                    worldLoadProgress = 0.45f
+                                    worldLoadStage = "Spawning wildlife & light..."
                                     renderer.mobManager.spawnInitialCows(world)
+                                    worldLoadProgress = 0.50f
+                                    worldLoadStage = "Building chunk meshes..."
+                                    world.buildDirtyChunksWithProgress { done, total ->
+                                        worldLoadProgress = 0.50f + 0.50f * (done.toFloat() / total.coerceAtLeast(1))
+                                    }
                                     world.getTopSolidBlockY(0, 0).toFloat()
                                 }
                                 player.posX = 0f
                                 player.posY = newTopY + 1.0f
                                 player.posZ = 0f
-                                isLoadingWorld = false
+                                worldLoadProgress = 1.0f
+                                worldLoadMode = null
                                 showSettingsDialog = false
                                 showPauseMenu = false
                             }
@@ -806,25 +930,14 @@ fun NovaCraftApp(
             )
         }
 
-        // ---------------- 4. LOADING OVERLAY ----------------
-        if (isLoadingWorld) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xAA080D16)),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = Color(0xFF60964A))
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "Generating World...",
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
+        // ---------------- 5. WORLD GENERATING / LOADING SCREEN OVERLAY ----------------
+        worldLoadMode?.let { mode ->
+            WorldLoadingScreen(
+                mode = mode,
+                worldName = worldLoadName,
+                progress = worldLoadProgress,
+                stageLabel = worldLoadStage
+            )
         }
     }
 }

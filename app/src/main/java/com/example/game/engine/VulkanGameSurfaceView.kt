@@ -24,6 +24,16 @@ class VulkanGameSurfaceView(
         }
 
     @Volatile
+    var resolutionScale: Float = 0.75f
+        set(value) {
+            val clamped = value.coerceIn(0.45f, 1.0f)
+            if (field != clamped) {
+                field = clamped
+                post { applyResolutionScale() }
+            }
+        }
+
+    @Volatile
     private var activityResumed: Boolean = true
 
     @Volatile
@@ -46,6 +56,30 @@ class VulkanGameSurfaceView(
 
     init {
         holder.addCallback(this)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w > 0 && h > 0) {
+            renderer.touchViewWidth = w
+            renderer.touchViewHeight = h
+            applyResolutionScale()
+        }
+    }
+
+    fun applyResolutionScale() {
+        val vw = width
+        val vh = height
+        if (vw <= 0 || vh <= 0) return
+        renderer.touchViewWidth = vw
+        renderer.touchViewHeight = vh
+        if (resolutionScale >= 0.99f) {
+            holder.setSizeFromLayout()
+        } else {
+            val scaledW = (vw * resolutionScale).toInt().coerceAtLeast(320)
+            val scaledH = (vh * resolutionScale).toInt().coerceAtLeast(240)
+            holder.setFixedSize(scaledW, scaledH)
+        }
     }
 
     fun onResume() {
@@ -112,7 +146,7 @@ class VulkanGameSurfaceView(
                 val shouldDraw = synchronized(threadLock) {
                     while (running && (!surfaceAvailable || !activityResumed || !renderContinuous)) {
                         try {
-                            (threadLock as Object).wait(250L)
+                            (threadLock as Object).wait(1000L)
                         } catch (_: InterruptedException) {
                             break
                         }
@@ -139,6 +173,12 @@ class VulkanGameSurfaceView(
                             running = false
                             post { onVulkanFallback() }
                             break
+                        }
+                    }
+                    if (renderer.isPaused) {
+                        try {
+                            Thread.sleep(45L)
+                        } catch (_: InterruptedException) {
                         }
                     }
                 }

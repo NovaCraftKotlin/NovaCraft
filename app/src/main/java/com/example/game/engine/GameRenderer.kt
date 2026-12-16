@@ -19,6 +19,12 @@ enum class CameraPerspective(val label: String) {
     THIRD_PERSON_FRONT("Third Person Front")
 }
 
+enum class GraphicsQuality(val label: String, val resolutionScale: Float) {
+    FAST("Fast (55%)", 0.55f),
+    BALANCED("Balanced (75%)", 0.75f),
+    HIGH("Native (100%)", 1.0f)
+}
+
 /**
  * High-performance OpenGL ES 3.0 / 2.0 Renderer for NovaCraft 0.2.0.
  * Handles dual-channel voxel lighting, celestial sky/clouds, exact hitbox outlines/cracks,
@@ -44,6 +50,21 @@ class GameRenderer(
     private val mvpMatrix = FloatArray(16)
     private val modelMatrix = FloatArray(16)
     private val tempMatrix = FloatArray(16)
+
+    // Preallocated scratch arrays for frustum culling, uniforms, and raycasting
+    private val frustumPlanes = FloatArray(24)
+    private val visibleChunks = ArrayList<Chunk>(32)
+    private val sunDirScratch = FloatArray(3)
+    private val sunColorScratch = FloatArray(3)
+    private val ambColorScratch = FloatArray(3)
+    private val fogColorScratch = FloatArray(3)
+    private val invMvpScratch = FloatArray(16)
+    private val nearPointScratch = floatArrayOf(0f, 0f, -1f, 1f)
+    private val farPointScratch = floatArrayOf(0f, 0f, 1f, 1f)
+    private val unprojNearScratch = FloatArray(4)
+    private val unprojFarScratch = FloatArray(4)
+    private val rayOutScratch = FloatArray(6)
+    private val rayLock = Any()
 
     @Volatile var fieldOfView = 70.0f
     private var lastAppliedFov = -1.0f
@@ -254,6 +275,8 @@ class GameRenderer(
 
     @Volatile var viewportWidth = 1
     @Volatile var viewportHeight = 1
+    @Volatile var touchViewWidth = 0
+    @Volatile var touchViewHeight = 0
     private val invertedMvpMatrix = FloatArray(16)
     private var lastCamX = 0f
     private var lastCamY = 0f
@@ -324,55 +347,63 @@ class GameRenderer(
     }
 
     private fun screenRay(screenX: Float, screenY: Float, width: Int, height: Int): FloatArray? {
-        val w = if (width > 0) width else viewportWidth
-        val h = if (height > 0) height else viewportHeight
+        val w = if (width > 0) width else if (touchViewWidth > 0) touchViewWidth else viewportWidth
+        val h = if (height > 0) height else if (touchViewHeight > 0) touchViewHeight else viewportHeight
         if (w <= 0 || h <= 0) return null
 
         val ndcX = (2.0f * screenX) / w.toFloat() - 1.0f
         val ndcY = 1.0f - (2.0f * screenY) / h.toFloat()
 
-        val invMvp = FloatArray(16)
-        val rayOriginX: Float
-        val rayOriginY: Float
-        val rayOriginZ: Float
-        synchronized(matrixLock) {
-            System.arraycopy(invertedMvpMatrix, 0, invMvp, 0, 16)
-            rayOriginX = lastCamX
-            rayOriginY = lastCamY
-            rayOriginZ = lastCamZ
+        synchronized(rayLock) {
+            val rayOriginX: Float
+            val rayOriginY: Float
+            val rayOriginZ: Float
+            synchronized(matrixLock) {
+                System.arraycopy(invertedMvpMatrix, 0, invMvpScratch, 0, 16)
+                rayOriginX = lastCamX
+                rayOriginY = lastCamY
+                rayOriginZ = lastCamZ
+            }
+
+            nearPointScratch[0] = ndcX
+            nearPointScratch[1] = ndcY
+            farPointScratch[0] = ndcX
+            farPointScratch[1] = ndcY
+
+            Matrix.multiplyMV(unprojNearScratch, 0, invMvpScratch, 0, nearPointScratch, 0)
+            Matrix.multiplyMV(unprojFarScratch, 0, invMvpScratch, 0, farPointScratch, 0)
+
+            val nw = unprojNearScratch[3]
+            val fw = unprojFarScratch[3]
+            if (nw == 0f || fw == 0f) return null
+
+            val nearX = unprojNearScratch[0] / nw
+            val nearY = unprojNearScratch[1] / nw
+            val nearZ = unprojNearScratch[2] / nw
+
+            val farX = unprojFarScratch[0] / fw
+            val farY = unprojFarScratch[1] / fw
+            val farZ = unprojFarScratch[2] / fw
+
+            var dirX = farX - nearX
+            var dirY = farY - nearY
+            var dirZ = farZ - nearZ
+
+            val len = sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ)
+            if (len < 0.0001f) return null
+
+            dirX /= len
+            dirY /= len
+            dirZ /= len
+
+            rayOutScratch[0] = rayOriginX
+            rayOutScratch[1] = rayOriginY
+            rayOutScratch[2] = rayOriginZ
+            rayOutScratch[3] = dirX
+            rayOutScratch[4] = dirY
+            rayOutScratch[5] = dirZ
+            return rayOutScratch
         }
-
-        val nearPoint = floatArrayOf(ndcX, ndcY, -1.0f, 1.0f)
-        val farPoint = floatArrayOf(ndcX, ndcY, 1.0f, 1.0f)
-
-        val unprojectedNear = FloatArray(4)
-        val unprojectedFar = FloatArray(4)
-
-        Matrix.multiplyMV(unprojectedNear, 0, invMvp, 0, nearPoint, 0)
-        Matrix.multiplyMV(unprojectedFar, 0, invMvp, 0, farPoint, 0)
-
-        if (unprojectedNear[3] == 0f || unprojectedFar[3] == 0f) return null
-
-        val nearX = unprojectedNear[0] / unprojectedNear[3]
-        val nearY = unprojectedNear[1] / unprojectedNear[3]
-        val nearZ = unprojectedNear[2] / unprojectedNear[3]
-
-        val farX = unprojectedFar[0] / unprojectedFar[3]
-        val farY = unprojectedFar[1] / unprojectedFar[3]
-        val farZ = unprojectedFar[2] / unprojectedFar[3]
-
-        var dirX = farX - nearX
-        var dirY = farY - nearY
-        var dirZ = farZ - nearZ
-
-        val len = sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ)
-        if (len < 0.0001f) return null
-
-        dirX /= len
-        dirY /= len
-        dirZ /= len
-
-        return floatArrayOf(rayOriginX, rayOriginY, rayOriginZ, dirX, dirY, dirZ)
     }
 
     /**
@@ -382,25 +413,27 @@ class GameRenderer(
     fun tryHitMobFromScreen(
         screenX: Float,
         screenY: Float,
-        width: Int = viewportWidth,
-        height: Int = viewportHeight
+        width: Int = 0,
+        height: Int = 0
     ): Boolean {
         val ray = screenRay(screenX, screenY, width, height) ?: return false
+        val ox = ray[0]; val oy = ray[1]; val oz = ray[2]
+        val dx = ray[3]; val dy = ray[4]; val dz = ray[5]
         val reach = if (cameraPerspective == CameraPerspective.FIRST_PERSON) 5.5f else 9.5f
         val hitboxPadding = if (currentHeldBlock.isSword) 0.22f else 0.06f
         val (cow, cowDist) = mobManager.raycastCow(
-            ray[0], ray[1], ray[2],
-            ray[3], ray[4], ray[5],
+            ox, oy, oz,
+            dx, dy, dz,
             maxDistance = reach,
             hitboxPadding = hitboxPadding
         ) ?: return false
 
         // Ensure cow is not hidden behind solid blocks
-        val blockHit = world.raycast(ray[0], ray[1], ray[2], ray[3], ray[4], ray[5], maxDistance = cowDist)
+        val blockHit = world.raycast(ox, oy, oz, dx, dy, dz, maxDistance = cowDist)
         if (blockHit != null) {
-            val bdx = (blockHit.hitX + 0.5f) - ray[0]
-            val bdy = (blockHit.hitY + 0.5f) - ray[1]
-            val bdz = (blockHit.hitZ + 0.5f) - ray[2]
+            val bdx = (blockHit.hitX + 0.5f) - ox
+            val bdy = (blockHit.hitY + 0.5f) - oy
+            val bdz = (blockHit.hitZ + 0.5f) - oz
             val blockDist = sqrt(bdx * bdx + bdy * bdy + bdz * bdz)
             if (blockDist + 0.35f < cowDist) return false
         }
@@ -426,12 +459,14 @@ class GameRenderer(
      * and performs a DDA raycast into the voxel world.
      * This provides true MCPE direct block tapping and holding!
      */
-    fun raycastFromScreen(screenX: Float, screenY: Float, width: Int = viewportWidth, height: Int = viewportHeight): RaycastHit? {
+    fun raycastFromScreen(screenX: Float, screenY: Float, width: Int = 0, height: Int = 0): RaycastHit? {
         val ray = screenRay(screenX, screenY, width, height) ?: return null
+        val ox = ray[0]; val oy = ray[1]; val oz = ray[2]
+        val dx = ray[3]; val dy = ray[4]; val dz = ray[5]
         val reach = if (cameraPerspective == CameraPerspective.FIRST_PERSON) 6.5f else 10.5f
         return world.raycast(
-            ray[0], ray[1], ray[2],
-            ray[3], ray[4], ray[5],
+            ox, oy, oz,
+            dx, dy, dz,
             maxDistance = reach
         )
     }
@@ -461,7 +496,11 @@ class GameRenderer(
             vulkanAssetsUploaded = true
         }
 
-        lastSyncedWorldEpoch = world.worldEpoch
+        lastSyncedWorldEpoch = -1
+        for (c in world.getAllChunks()) {
+            c.uploadedVulkanEpoch = -1
+            c.uploadedVulkanVersion = -1
+        }
         Matrix.setIdentityM(modelMatrix, 0)
         lastFrameTimeNanos = System.nanoTime()
         fpsTimer = SystemClock.uptimeMillis()
@@ -477,7 +516,75 @@ class GameRenderer(
     }
 
     fun onVulkanSurfaceDestroyed() {
+        for (c in world.getAllChunks()) {
+            c.uploadedVulkanEpoch = -1
+            c.uploadedVulkanVersion = -1
+        }
         VulkanBridge.destroySurface()
+    }
+
+    private fun extractFrustumPlanes(m: FloatArray) {
+        // Left: row3 + row0
+        frustumPlanes[0] = m[3] + m[0]; frustumPlanes[1] = m[7] + m[4]; frustumPlanes[2] = m[11] + m[8]; frustumPlanes[3] = m[15] + m[12]
+        // Right: row3 - row0
+        frustumPlanes[4] = m[3] - m[0]; frustumPlanes[5] = m[7] - m[4]; frustumPlanes[6] = m[11] - m[8]; frustumPlanes[7] = m[15] - m[12]
+        // Bottom: row3 + row1
+        frustumPlanes[8] = m[3] + m[1]; frustumPlanes[9] = m[7] + m[5]; frustumPlanes[10] = m[11] + m[9]; frustumPlanes[11] = m[15] + m[13]
+        // Top: row3 - row1
+        frustumPlanes[12] = m[3] - m[1]; frustumPlanes[13] = m[7] - m[5]; frustumPlanes[14] = m[11] - m[9]; frustumPlanes[15] = m[15] - m[13]
+        // Near: row3 + row2
+        frustumPlanes[16] = m[3] + m[2]; frustumPlanes[17] = m[7] + m[6]; frustumPlanes[18] = m[11] + m[10]; frustumPlanes[19] = m[15] + m[14]
+        // Far: row3 - row2
+        frustumPlanes[20] = m[3] - m[2]; frustumPlanes[21] = m[7] - m[6]; frustumPlanes[22] = m[11] - m[10]; frustumPlanes[23] = m[15] - m[14]
+    }
+
+    private fun isChunkVisible(chunk: Chunk, camX: Float, camZ: Float, maxDistSq: Float): Boolean {
+        val minX = chunk.chunkX * 16.0f - 0.5f
+        val maxX = minX + 17.0f
+        val minZ = chunk.chunkZ * 16.0f - 0.5f
+        val maxZ = minZ + 17.0f
+
+        // Horizontal distance cull against fog horizon
+        val dx = when {
+            camX < minX -> minX - camX
+            camX > maxX -> camX - maxX
+            else -> 0f
+        }
+        val dz = when {
+            camZ < minZ -> minZ - camZ
+            camZ > maxZ -> camZ - maxZ
+            else -> 0f
+        }
+        if (dx * dx + dz * dz > maxDistSq) return false
+
+        val minY = -0.5f
+        val maxY = Chunk.HEIGHT + 0.5f
+
+        var i = 0
+        while (i < 24) {
+            val a = frustumPlanes[i]
+            val b = frustumPlanes[i + 1]
+            val c = frustumPlanes[i + 2]
+            val d = frustumPlanes[i + 3]
+            val px = if (a >= 0f) maxX else minX
+            val py = if (b >= 0f) maxY else minY
+            val pz = if (c >= 0f) maxZ else minZ
+            if (a * px + b * py + c * pz + d < 0f) return false
+            i += 4
+        }
+        return true
+    }
+
+    private fun updateVisibleChunks(chunks: Collection<Chunk>, camX: Float, camZ: Float) {
+        extractFrustumPlanes(mvpMatrix)
+        visibleChunks.clear()
+        val maxFogDist = renderDistanceFog + 14.0f
+        val maxDistSq = maxFogDist * maxFogDist
+        for (chunk in chunks) {
+            if (isChunkVisible(chunk, camX, camZ, maxDistSq)) {
+                visibleChunks.add(chunk)
+            }
+        }
     }
 
     private data class PreparedFrameState(
@@ -775,20 +882,21 @@ class GameRenderer(
         val st = stepSimulationAndPrepareFrame()
         val atm = st.atm
 
-        if (world.worldEpoch != lastSyncedWorldEpoch) {
+        val epoch = world.worldEpoch
+        if (epoch != lastSyncedWorldEpoch) {
             VulkanBridge.clearChunkMeshes()
-            lastSyncedWorldEpoch = world.worldEpoch
+            lastSyncedWorldEpoch = epoch
         }
 
         if (!VulkanBridge.beginFrame(atm.skyR, atm.skyG, atm.skyB)) {
             return false
         }
 
-        // Sync any newly built chunk meshes to native Vulkan buffers
+        // Sync only chunks whose version or world epoch actually changed (zero JNI overhead on steady frames)
         val chunks = world.getAllChunks()
         for (chunk in chunks) {
             val ver = chunk.meshVersion
-            if (ver > 0) {
+            if (ver > 0 && (chunk.uploadedVulkanEpoch != epoch || chunk.uploadedVulkanVersion != ver)) {
                 if (!VulkanBridge.hasChunkMeshVersion(chunk.chunkX, chunk.chunkZ, false, ver)) {
                     VulkanBridge.uploadChunkMesh(
                         chunk.chunkX, chunk.chunkZ, false, ver,
@@ -801,8 +909,12 @@ class GameRenderer(
                         chunk.translucentBuffer, chunk.translucentVertexCount * Chunk.FLOATS_PER_VERTEX
                     )
                 }
+                chunk.uploadedVulkanEpoch = epoch
+                chunk.uploadedVulkanVersion = ver
             }
         }
+
+        updateVisibleChunks(chunks, st.camX, st.camZ)
 
         // Pass 0: Sky Bodies
         skyRenderer.renderSkyBodiesVulkan(
@@ -816,7 +928,7 @@ class GameRenderer(
             timeOfDay = timeOfDay
         )
 
-        // Pass 1: Opaque Voxels
+        // Pass 1: Opaque Voxels (frustum + distance culled)
         VulkanBridge.bindPipeline(VulkanBridge.PIPE_VOXEL_OPAQUE)
         VulkanBridge.bindTexture(VulkanBridge.TEX_ATLAS)
         VulkanBridge.pushSceneUBO(
@@ -829,7 +941,8 @@ class GameRenderer(
             mvpMatrix,
             st.sunDirX, st.sunDirY, st.sunDirZ, 0.0f
         )
-        for (chunk in chunks) {
+        for (i in 0 until visibleChunks.size) {
+            val chunk = visibleChunks[i]
             if (chunk.opaqueVertexCount > 0) {
                 VulkanBridge.drawChunk(chunk.chunkX, chunk.chunkZ, false)
             }
@@ -875,10 +988,14 @@ class GameRenderer(
         }
 
         // Pass 2.5: Cow Mobs, Dropped Items, Primed TNT, Particles
-        val sunDirArr = floatArrayOf(st.sunDirX, st.sunDirY, st.sunDirZ)
-        val sunColorArr = floatArrayOf(atm.sunR, atm.sunG, atm.sunB)
-        val ambColorArr = floatArrayOf(atm.ambR, atm.ambG, atm.ambB)
-        val fogColorArr = floatArrayOf(atm.skyR, atm.skyG, atm.skyB)
+        sunDirScratch[0] = st.sunDirX; sunDirScratch[1] = st.sunDirY; sunDirScratch[2] = st.sunDirZ
+        sunColorScratch[0] = atm.sunR; sunColorScratch[1] = atm.sunG; sunColorScratch[2] = atm.sunB
+        ambColorScratch[0] = atm.ambR; ambColorScratch[1] = atm.ambG; ambColorScratch[2] = atm.ambB
+        fogColorScratch[0] = atm.skyR; fogColorScratch[1] = atm.skyG; fogColorScratch[2] = atm.skyB
+        val sunDirArr = sunDirScratch
+        val sunColorArr = sunColorScratch
+        val ambColorArr = ambColorScratch
+        val fogColorArr = fogColorScratch
 
         cowModelRenderer.renderCowsVulkan(
             world = world,
@@ -961,7 +1078,8 @@ class GameRenderer(
             mvpMatrix,
             st.sunDirX, st.sunDirY, st.sunDirZ, 0.0f
         )
-        for (chunk in chunks) {
+        for (i in 0 until visibleChunks.size) {
+            val chunk = visibleChunks[i]
             if (chunk.translucentVertexCount > 0) {
                 VulkanBridge.drawChunk(chunk.chunkX, chunk.chunkZ, true)
             }
@@ -1064,7 +1182,11 @@ class GameRenderer(
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
         GLES20.glUniform1i(shader.uTextureLoc, 0)
 
-        for (chunk in world.getAllChunks()) {
+        val allChunks = world.getAllChunks()
+        updateVisibleChunks(allChunks, camX, camZ)
+
+        for (i in 0 until visibleChunks.size) {
+            val chunk = visibleChunks[i]
             val buf = chunk.opaqueBuffer ?: continue
             val count = chunk.opaqueVertexCount
             if (count <= 0) continue
@@ -1094,10 +1216,14 @@ class GameRenderer(
         }
 
         // ---------------- PASS 2.5: COW MOBS, DROPPED ITEMS, PRIMED TNT & PARTICLES ----------------
-        val sunDirArr = floatArrayOf(sunDirX, sunDirY, sunDirZ)
-        val sunColorArr = floatArrayOf(sunR, sunG, sunB)
-        val ambColorArr = floatArrayOf(ambR, ambG, ambB)
-        val fogColorArr = floatArrayOf(skyR, skyG, skyB)
+        sunDirScratch[0] = sunDirX; sunDirScratch[1] = sunDirY; sunDirScratch[2] = sunDirZ
+        sunColorScratch[0] = sunR; sunColorScratch[1] = sunG; sunColorScratch[2] = sunB
+        ambColorScratch[0] = ambR; ambColorScratch[1] = ambG; ambColorScratch[2] = ambB
+        fogColorScratch[0] = skyR; fogColorScratch[1] = skyG; fogColorScratch[2] = skyB
+        val sunDirArr = sunDirScratch
+        val sunColorArr = sunColorScratch
+        val ambColorArr = ambColorScratch
+        val fogColorArr = fogColorScratch
 
         cowModelRenderer.renderCows(
             shader = shader,
@@ -1185,7 +1311,8 @@ class GameRenderer(
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
         GLES20.glUniform1i(shader.uTextureLoc, 0)
 
-        for (chunk in world.getAllChunks()) {
+        for (i in 0 until visibleChunks.size) {
+            val chunk = visibleChunks[i]
             val buf = chunk.translucentBuffer ?: continue
             val count = chunk.translucentVertexCount
             if (count <= 0) continue
@@ -1208,9 +1335,9 @@ class GameRenderer(
                     steveTextureId = steveTextureId,
                     heldBlock = currentHeldBlock,
                     aspect = currentAspect,
-                    sunDir = floatArrayOf(sunDirX, sunDirY, sunDirZ),
-                    sunColor = floatArrayOf(sunR, sunG, sunB),
-                    ambColor = floatArrayOf(ambR, ambG, ambB),
+                    sunDir = sunDirArr,
+                    sunColor = sunColorArr,
+                    ambColor = ambColorArr,
                     skyLightNorm = eyeSkyL,
                     blockLightNorm = eyeBlkL,
                     skyIntensity = skyIntensity
@@ -1227,11 +1354,11 @@ class GameRenderer(
                     camX = camX,
                     camY = camY,
                     camZ = camZ,
-                    sunDir = floatArrayOf(sunDirX, sunDirY, sunDirZ),
-                    sunColor = floatArrayOf(sunR, sunG, sunB),
-                    ambColor = floatArrayOf(ambR, ambG, ambB),
+                    sunDir = sunDirArr,
+                    sunColor = sunColorArr,
+                    ambColor = ambColorArr,
                     skyIntensity = skyIntensity,
-                    fogColor = floatArrayOf(skyR, skyG, skyB),
+                    fogColor = fogColorArr,
                     fogEnd = renderDistanceFog
                 )
             }

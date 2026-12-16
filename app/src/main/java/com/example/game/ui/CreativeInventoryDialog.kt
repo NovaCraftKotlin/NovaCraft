@@ -3,7 +3,7 @@ package com.example.game.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -238,7 +238,7 @@ fun CreativeInventoryDialog(
     }
 
     // Drag-and-drop coordinates tracking
-    var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var previewOverlayCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val slotRects = remember { mutableStateMapOf<InventorySlotRef, Rect>() }
     var trashRect by remember { mutableStateOf<Rect?>(null) }
     var dragSession by remember { mutableStateOf<DragSession?>(null) }
@@ -304,8 +304,7 @@ fun CreativeInventoryDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color(0x9904060B))
-                .safeDrawingPadding()
-                .onGloballyPositioned { rootCoords = it },
+                .safeDrawingPadding(),
             contentAlignment = Alignment.Center
         ) {
             BoxWithConstraints(
@@ -586,10 +585,8 @@ fun CreativeInventoryDialog(
                                                     inspectedBlock = block
                                                     dragSession = DragSession(block, ref, startRoot)
                                                 },
-                                                onDragMove = { delta ->
-                                                    dragSession = dragSession?.let {
-                                                        it.copy(rootPosition = it.rootPosition + delta)
-                                                    }
+                                                onDragMove = { newRootPos ->
+                                                    dragSession = dragSession?.copy(rootPosition = newRootPos)
                                                 },
                                                 onDragEnd = { ref ->
                                                     val activeDrag = dragSession
@@ -635,10 +632,8 @@ fun CreativeInventoryDialog(
                                                 inspectedBlock = block
                                                 dragSession = DragSession(block, ref, startRoot)
                                             },
-                                            onDragMove = { delta ->
-                                                dragSession = dragSession?.let {
-                                                    it.copy(rootPosition = it.rootPosition + delta)
-                                                }
+                                            onDragMove = { newRootPos ->
+                                                dragSession = dragSession?.copy(rootPosition = newRootPos)
                                             },
                                             onDragEnd = { ref ->
                                                 val activeDrag = dragSession
@@ -703,10 +698,8 @@ fun CreativeInventoryDialog(
                                                         inspectedBlock = block
                                                         dragSession = DragSession(block, null, startRoot)
                                                     },
-                                                    onDragMove = { delta ->
-                                                        dragSession = dragSession?.let {
-                                                            it.copy(rootPosition = it.rootPosition + delta)
-                                                        }
+                                                    onDragMove = { newRootPos ->
+                                                        dragSession = dragSession?.copy(rootPosition = newRootPos)
                                                     },
                                                     onDragEnd = {
                                                         val activeDrag = dragSession
@@ -792,10 +785,8 @@ fun CreativeInventoryDialog(
                                                     dragSession = DragSession(block, slotRef, startRoot)
                                                 }
                                             },
-                                            onDragMove = { delta ->
-                                                dragSession = dragSession?.let {
-                                                    it.copy(rootPosition = it.rootPosition + delta)
-                                                }
+                                            onDragMove = { newRootPos ->
+                                                dragSession = dragSession?.copy(rootPosition = newRootPos)
                                             },
                                             onDragEnd = {
                                                 val activeDrag = dragSession
@@ -850,24 +841,31 @@ fun CreativeInventoryDialog(
             // ==========================================
             // 4. FLOATING DRAG PREVIEW OVERLAY
             // ==========================================
-            val currentDrag = dragSession
-            val rootPos = rootCoords
-            if (currentDrag != null && rootPos != null && rootPos.isAttached) {
-                val rootOrigin = rootPos.localToRoot(Offset.Zero)
-                val localOffset = currentDrag.rootPosition - rootOrigin
-                val iconPx = with(LocalDensity.current) { 38.dp.toPx() }
-                Box(
-                    modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                (localOffset.x - iconPx / 2f).roundToInt(),
-                                (localOffset.y - iconPx / 2f).roundToInt()
-                            )
-                        }
-                        .size(40.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    IsometricBlockIcon(block = currentDrag.block, size = 36.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { previewOverlayCoords = it },
+                contentAlignment = Alignment.TopStart
+            ) {
+                val currentDrag = dragSession
+                val overlayCoords = previewOverlayCoords
+                if (currentDrag != null && overlayCoords != null && overlayCoords.isAttached) {
+                    val overlayOrigin = overlayCoords.localToRoot(Offset.Zero)
+                    val localOffset = currentDrag.rootPosition - overlayOrigin
+                    val previewBoxPx = with(LocalDensity.current) { 40.dp.toPx() }
+                    Box(
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(
+                                    (localOffset.x - previewBoxPx / 2f).roundToInt(),
+                                    (localOffset.y - previewBoxPx / 2f).roundToInt()
+                                )
+                            }
+                            .size(40.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        IsometricBlockIcon(block = currentDrag.block, size = 36.dp)
+                    }
                 }
             }
         }
@@ -987,16 +985,19 @@ private fun CreativeCatalogSlot(
             .height(slotSize)
             .onGloballyPositioned { itemCoords = it }
             .pointerInput(block) {
-                detectDragGestures(
+                detectDragGesturesAfterLongPress(
                     onDragStart = { localOffset ->
                         val coords = itemCoords
                         if (coords != null && coords.isAttached) {
                             onDragStart(coords.localToRoot(localOffset))
                         }
                     },
-                    onDrag = { change, dragAmount ->
+                    onDrag = { change, _ ->
                         change.consume()
-                        onDragMove(dragAmount)
+                        val coords = itemCoords
+                        if (coords != null && coords.isAttached) {
+                            onDragMove(coords.localToRoot(change.position))
+                        }
                     },
                     onDragEnd = { onDragEnd() },
                     onDragCancel = { onDragEnd() }
@@ -1340,16 +1341,19 @@ private fun DraggableInventorySlot(
                 onBoundsChanged(coords.boundsInRoot())
             }
             .pointerInput(slotRef, stack) {
-                detectDragGestures(
+                detectDragGesturesAfterLongPress(
                     onDragStart = { localOffset ->
                         val coords = slotCoords
                         if (coords != null && coords.isAttached) {
                             onDragStart(coords.localToRoot(localOffset))
                         }
                     },
-                    onDrag = { change, dragAmount ->
+                    onDrag = { change, _ ->
                         change.consume()
-                        onDragMove(dragAmount)
+                        val coords = slotCoords
+                        if (coords != null && coords.isAttached) {
+                            onDragMove(coords.localToRoot(change.position))
+                        }
                     },
                     onDragEnd = { onDragEnd() },
                     onDragCancel = { onDragEnd() }

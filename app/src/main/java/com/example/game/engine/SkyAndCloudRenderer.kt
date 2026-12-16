@@ -24,8 +24,8 @@ class SkyAndCloudRenderer {
 
     companion object {
         private const val TAG = "SkyAndCloudRenderer"
-        private const val CLOUD_GRID = 48
-        private const val CLOUD_CELL_SIZE = 7.0f
+        private const val CLOUD_GRID = 32
+        private const val CLOUD_CELL_SIZE = 10.5f
         private const val CLOUD_TILE_SPAN = CLOUD_GRID * CLOUD_CELL_SIZE // 336m seamless cloud sheet
         private const val CLOUD_HEIGHT = 3.2f
         private const val CLOUD_Y = 74.0f
@@ -146,6 +146,7 @@ class SkyAndCloudRenderer {
 
     private val workMatrix = FloatArray(16)
     private val modelMvp = FloatArray(16)
+    private val cloudTintScratch = FloatArray(4)
 
     fun ensureGeometryBuffers() {
         if (starBuffer == null) buildStarBuffer()
@@ -297,10 +298,12 @@ class SkyAndCloudRenderer {
         val buf = cloudBuffer ?: return
         if (colorProgram == 0 || cloudVertexCount <= 0) return
 
-        val (tintR, tintG, tintB, cloudAlpha) = computeCloudTint(skyR, skyG, skyB, timeOfDay)
+        val tint = computeCloudTint(skyR, skyG, skyB, timeOfDay)
+        val tintR = tint[0]; val tintG = tint[1]; val tintB = tint[2]; val cloudAlpha = tint[3]
 
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glDepthMask(false)
         GLES20.glUseProgram(colorProgram)
         GLES20.glUniform4f(cTintLoc, tintR, tintG, tintB, cloudAlpha)
 
@@ -320,6 +323,7 @@ class SkyAndCloudRenderer {
             }
         }
 
+        GLES20.glDepthMask(true)
         GLES20.glDisable(GLES20.GL_BLEND)
     }
 
@@ -377,7 +381,8 @@ class SkyAndCloudRenderer {
     ) {
         if (cloudVertexCount <= 0) return
 
-        val (tintR, tintG, tintB, cloudAlpha) = computeCloudTint(skyR, skyG, skyB, timeOfDay)
+        val tint = computeCloudTint(skyR, skyG, skyB, timeOfDay)
+        val tintR = tint[0]; val tintG = tint[1]; val tintB = tint[2]; val cloudAlpha = tint[3]
 
         VulkanBridge.bindPipeline(VulkanBridge.PIPE_CLOUDS_COLOR)
 
@@ -411,11 +416,11 @@ class SkyAndCloudRenderer {
         val nightG = 0.27f
         val nightB = 0.39f
 
-        val tintR = (nightR + (0.98f - nightR) * dayStrength + twilight * 0.24f + skyR * 0.06f).coerceIn(0f, 1f)
-        val tintG = (nightG + (0.98f - nightG) * dayStrength + twilight * 0.08f + skyG * 0.06f).coerceIn(0f, 1f)
-        val tintB = (nightB + (1.00f - nightB) * dayStrength - twilight * 0.04f + skyB * 0.06f).coerceIn(0f, 1f)
-        val alpha = (0.70f + 0.19f * dayStrength).coerceIn(0.68f, 0.90f)
-        return floatArrayOf(tintR, tintG, tintB, alpha)
+        cloudTintScratch[0] = (nightR + (0.98f - nightR) * dayStrength + twilight * 0.24f + skyR * 0.06f).coerceIn(0f, 1f)
+        cloudTintScratch[1] = (nightG + (0.98f - nightG) * dayStrength + twilight * 0.08f + skyG * 0.06f).coerceIn(0f, 1f)
+        cloudTintScratch[2] = (nightB + (1.00f - nightB) * dayStrength - twilight * 0.04f + skyB * 0.06f).coerceIn(0f, 1f)
+        cloudTintScratch[3] = (0.70f + 0.19f * dayStrength).coerceIn(0.68f, 0.90f)
+        return cloudTintScratch
     }
 
     private fun fillBillboardQuad(

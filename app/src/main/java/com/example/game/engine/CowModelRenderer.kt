@@ -23,6 +23,7 @@ class CowModelRenderer {
 
     private val modelMatrix = FloatArray(16)
     private val partMatrix = FloatArray(16)
+    private val hornMatrix = FloatArray(16)
     private val worldPart = FloatArray(16)
     private val mvpMatrix = FloatArray(16)
 
@@ -125,9 +126,8 @@ class CowModelRenderer {
                 drawBuffer(shader, vpMatrix, partMatrix, buf, 36, sunDir, skyL, blkL)
 
                 hornBuffer?.let { hBuf ->
-                    val hornOffsets = arrayOf(-3.8f * P, 3.8f * P)
-                    for (hxOff in hornOffsets) {
-                        val hornMatrix = FloatArray(16)
+                    for (signIdx in -1..1 step 2) {
+                        val hxOff = signIdx * 3.8f * P
                         System.arraycopy(partMatrix, 0, hornMatrix, 0, 16)
                         Matrix.translateM(hornMatrix, 0, hxOff, 5.2f * P, 1.8f * P)
                         drawBuffer(shader, vpMatrix, hornMatrix, hBuf, 36, sunDir, skyL, blkL)
@@ -401,9 +401,8 @@ class CowModelRenderer {
                 drawBufferVulkan(vpMatrix, partMatrix, buf, 36, sunDir, skyL, blkL)
 
                 hornBuffer?.let { hBuf ->
-                    val hornOffsets = arrayOf(-3.8f * P, 3.8f * P)
-                    for (hxOff in hornOffsets) {
-                        val hornMatrix = FloatArray(16)
+                    for (signIdx in -1..1 step 2) {
+                        val hxOff = signIdx * 3.8f * P
                         System.arraycopy(partMatrix, 0, hornMatrix, 0, 16)
                         Matrix.translateM(hornMatrix, 0, hxOff, 5.2f * P, 1.8f * P)
                         drawBufferVulkan(vpMatrix, hornMatrix, hBuf, 36, sunDir, skyL, blkL)
