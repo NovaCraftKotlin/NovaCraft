@@ -4,3 +4,6 @@
 6178	6307	1797425354080366837	/app/applet/app/build/intermediates/cxx/Debug/6314wb2b/obj/armeabi-v7a/libnovacraft_vk.so	d96c6f308401c418
 20	3560	1797425558504689099	CMakeFiles/novacraft_vk.dir/vulkan_renderer.cpp.o	92bf37c863cb251f
 3560	3641	1797425558597596856	/app/applet/app/build/intermediates/cxx/Debug/6314wb2b/obj/armeabi-v7a/libnovacraft_vk.so	d96c6f308401c418
+4	2786	1797437929089958494	CMakeFiles/novacraft_vk.dir/vulkan_jni.cpp.o	3c6cd94a2932afcb
+1	4184	1797437930472998514	CMakeFiles/novacraft_vk.dir/vulkan_renderer.cpp.o	92bf37c863cb251f
+4184	4282	1797437930581238606	/app/applet/app/build/intermediates/cxx/Debug/6314wb2b/obj/armeabi-v7a/libnovacraft_vk.so	d96c6f308401c418
