@@ -36,13 +36,18 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Set up Android SDK, NDK & CMake
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.3.13750724 cmake;3.22.1'
 
-      - name: Accept Android SDK licenses & install NDK/CMake
+      - name: Accept Android SDK licenses & ensure API 36.1
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.3.13750724" "cmake;3.22.1"
+          SDKMANAGER=$(command -v sdkmanager || find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --sdk_root="${ANDROID_HOME}" --licenses > /dev/null 2>&1 || true
+            yes | "$SDKMANAGER" --sdk_root="${ANDROID_HOME}" "platforms;android-36.1" || true
+          fi
 
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v4
@@ -106,8 +111,8 @@ jobs:
           VERSION_NAME=${VERSION_NAME:-1.0.0}
 
           mkdir -p dist
-          RELEASE_APK=$(find app/build/outputs/apk/release -maxdepth 1 -name "*.apk" | head -n 1)
-          DEBUG_APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name "*.apk" | head -n 1)
+          RELEASE_APK=$(find app/build/outputs/apk/release -maxdepth 1 -type f -name "*.apk" | head -n 1)
+          DEBUG_APK=$(find app/build/outputs/apk/debug -maxdepth 1 -type f -name "*.apk" | head -n 1)
 
           if [ -z "$RELEASE_APK" ] || [ -z "$DEBUG_APK" ]; then
             echo "Expected release or debug APK not found!"
@@ -145,6 +150,8 @@ jobs:
 
       - name: Publish APKs to GitHub Release
         uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ steps.meta.outputs.tag_name }}
           name: ${{ steps.meta.outputs.release_title }}
