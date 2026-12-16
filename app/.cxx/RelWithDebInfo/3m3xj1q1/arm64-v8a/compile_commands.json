@@ -1,0 +1,12 @@
+[
+{
+  "directory": "/app/applet/app/.cxx/RelWithDebInfo/3m3xj1q1/arm64-v8a",
+  "command": "/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=aarch64-none-linux-android24 --sysroot=/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DVK_USE_PLATFORM_ANDROID_KHR -Dnovacraft_vk_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++17 -O2 -g -DNDEBUG -fPIC -std=c++17 -o CMakeFiles/novacraft_vk.dir/vulkan_renderer.cpp.o -c /app/applet/app/src/main/cpp/vulkan_renderer.cpp",
+  "file": "/app/applet/app/src/main/cpp/vulkan_renderer.cpp"
+},
+{
+  "directory": "/app/applet/app/.cxx/RelWithDebInfo/3m3xj1q1/arm64-v8a",
+  "command": "/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=aarch64-none-linux-android24 --sysroot=/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DVK_USE_PLATFORM_ANDROID_KHR -Dnovacraft_vk_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++17 -O2 -g -DNDEBUG -fPIC -std=c++17 -o CMakeFiles/novacraft_vk.dir/vulkan_jni.cpp.o -c /app/applet/app/src/main/cpp/vulkan_jni.cpp",
+  "file": "/app/applet/app/src/main/cpp/vulkan_jni.cpp"
+}
+]

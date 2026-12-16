@@ -1,0 +1,699 @@
+package com.example.game.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.game.engine.CameraPerspective
+
+enum class SettingsCategory(val label: String, val icon: ImageVector) {
+    TOUCH("Touch", Icons.Default.TouchApp),
+    VIDEO("Video", Icons.Default.Videocam),
+    GAME("Game", Icons.Default.Tune)
+}
+
+/**
+ * Authentic MCPE (Minecraft Pocket Edition) Two-Pane Settings Screen:
+ * - Left sidebar tabs: Touch, Video, Game
+ * - Touch Settings: Sensitivity, Invert Y-Axis, Auto-Jump, Vibration Feedback
+ * - Video Settings: Camera Perspective (First Person default, Third Person Back, Third Person Front),
+ *   FOV, Render Distance Fog, View Bobbing
+ * - Game Settings: Always Day, Regenerate World (in-game), Version info
+ */
+@Composable
+fun GameSettingsDialog(
+    fov: Float,
+    onFovChange: (Float) -> Unit,
+    sensitivity: Float,
+    onSensitivityChange: (Float) -> Unit,
+    fogDistance: Float,
+    onFogDistanceChange: (Float) -> Unit,
+    hapticsEnabled: Boolean,
+    onHapticsToggle: (Boolean) -> Unit,
+    invertYAxis: Boolean,
+    onInvertYToggle: (Boolean) -> Unit,
+    autoJumpEnabled: Boolean,
+    onAutoJumpToggle: (Boolean) -> Unit,
+    viewBobbingEnabled: Boolean,
+    onViewBobbingToggle: (Boolean) -> Unit,
+    alwaysDayEnabled: Boolean,
+    onAlwaysDayToggle: (Boolean) -> Unit,
+    cameraPerspective: CameraPerspective,
+    onCameraPerspectiveChange: (CameraPerspective) -> Unit,
+    graphicsApiLabel: String = "Vulkan 1.0",
+    onRegenerateWorld: (() -> Unit)? = null,
+    onBackToPause: (() -> Unit)? = null,
+    onDismiss: () -> Unit
+) {
+    var selectedCategory by remember { mutableStateOf(SettingsCategory.TOUCH) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xA606090F))
+                .safeDrawingPadding(),
+            contentAlignment = Alignment.Center
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                val isCompactWidth = maxWidth < 500.dp
+                val sidebarWidth = if (isCompactWidth) 108.dp else 148.dp
+
+                MinecraftBeveledPanel(
+                    darkTheme = false,
+                    borderWidth = 2.dp,
+                    bevelWidth = 2.5.dp,
+                    contentPadding = 0.dp,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 820.dp)
+                        .testTag("settings_dialog")
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        // ---------------- 1. TOP MCPE SETTINGS HEADER ----------------
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFFB3B4B8))
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (onBackToPause != null) {
+                                MinecraftButton(
+                                    text = if (isCompactWidth) "" else "Back",
+                                    leadingIcon = Icons.AutoMirrored.Filled.ArrowBack,
+                                    style = McButtonStyle.DARK_STONE,
+                                    fontSize = 13.sp,
+                                    onClick = onBackToPause,
+                                    modifier = Modifier.testTag("settings_back_button")
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
+
+                            MinecraftShadowText(
+                                text = "Settings",
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = FontFamily.Monospace,
+                                color = McColors.TextDark,
+                                shadowColor = Color(0x66FFFFFF),
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1
+                            )
+
+                            MinecraftCloseButton(
+                                onClick = onDismiss,
+                                visualSize = 34.dp,
+                                modifier = Modifier.testTag("close_settings_button")
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.dp)
+                                .background(McColors.OuterBorder)
+                        )
+
+                        // ---------------- 2. TWO-PANE BODY: SIDEBAR + CONTENT ----------------
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        ) {
+                            // LEFT MCPE CATEGORY TABS
+                            Column(
+                                modifier = Modifier
+                                    .width(sidebarWidth)
+                                    .fillMaxHeight()
+                                    .background(Color(0xFFA9AAAC))
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                for (category in SettingsCategory.values()) {
+                                    val isSelected = selectedCategory == category
+                                    McSettingsCategoryTab(
+                                        category = category,
+                                        isSelected = isSelected,
+                                        onClick = { selectedCategory = category },
+                                        modifier = Modifier.testTag("settings_tab_${category.name.lowercase()}")
+                                    )
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .width(2.dp)
+                                    .fillMaxHeight()
+                                    .background(McColors.OuterBorder)
+                            )
+
+                            // RIGHT SCROLLABLE SETTINGS PANE
+                            MinecraftInsetBox(
+                                backgroundColor = Color(0xFF2B2C30),
+                                bevelWidth = 2.dp,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    when (selectedCategory) {
+                                        SettingsCategory.TOUCH -> {
+                                            McSectionHeader(title = "Touch Controls")
+
+                                            McSliderSetting(
+                                                title = "Touch Sensitivity",
+                                                subtitle = "Camera look speed",
+                                                valueText = "${"%.1f".format(sensitivity)}x",
+                                                value = sensitivity,
+                                                valueRange = 0.5f..2.5f,
+                                                onValueChange = onSensitivityChange,
+                                                testTag = "sensitivity_slider"
+                                            )
+
+                                            McToggleSetting(
+                                                title = "Invert Y-Axis",
+                                                subtitle = "Flip vertical touch look direction",
+                                                checked = invertYAxis,
+                                                onCheckedChange = onInvertYToggle,
+                                                testTag = "invert_y_switch"
+                                            )
+
+                                            McToggleSetting(
+                                                title = "Auto-Jump",
+                                                subtitle = "Automatically jump over 1-block ledges",
+                                                checked = autoJumpEnabled,
+                                                onCheckedChange = onAutoJumpToggle,
+                                                testTag = "auto_jump_switch"
+                                            )
+
+                                            McToggleSetting(
+                                                title = "Vibration Feedback",
+                                                subtitle = "Haptic pulse when mining or placing blocks",
+                                                checked = hapticsEnabled,
+                                                onCheckedChange = onHapticsToggle,
+                                                testTag = "haptics_switch"
+                                            )
+                                        }
+
+                                        SettingsCategory.VIDEO -> {
+                                            McSectionHeader(title = "Video & Camera")
+
+                                            // Camera Perspective Changer
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Camera Perspective",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = Color.White
+                                                )
+                                                Text(
+                                                    text = "Choose First Person (default) or Third Person views",
+                                                    fontSize = 11.sp,
+                                                    color = McColors.TextMuted
+                                                )
+
+                                                CameraPerspectiveOptions(
+                                                    selected = cameraPerspective,
+                                                    onSelect = onCameraPerspectiveChange,
+                                                    isRow = !isCompactWidth
+                                                )
+                                            }
+
+                                            McSliderSetting(
+                                                title = "Field of View (FOV)",
+                                                subtitle = "Camera viewing angle",
+                                                valueText = "${fov.toInt()}°",
+                                                value = fov,
+                                                valueRange = 50f..95f,
+                                                onValueChange = onFovChange,
+                                                testTag = "fov_slider"
+                                            )
+
+                                            McSliderSetting(
+                                                title = "Render Distance Fog",
+                                                subtitle = "Atmospheric horizon distance",
+                                                valueText = "${fogDistance.toInt()}m",
+                                                value = fogDistance,
+                                                valueRange = 30f..80f,
+                                                onValueChange = onFogDistanceChange,
+                                                testTag = "fog_slider"
+                                            )
+
+                                            McToggleSetting(
+                                                title = "View Bobbing",
+                                                subtitle = "Subtle camera & hand motion while walking",
+                                                checked = viewBobbingEnabled,
+                                                onCheckedChange = onViewBobbingToggle,
+                                                testTag = "view_bobbing_switch"
+                                            )
+
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(McColors.DarkInsetBg)
+                                                    .padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Graphics Backend",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = McColors.TextMuted
+                                                )
+                                                Text(
+                                                    text = graphicsApiLabel,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Black,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    color = McColors.SplashYellow
+                                                )
+                                            }
+                                        }
+
+                                        SettingsCategory.GAME -> {
+                                            McSectionHeader(title = "World & Game")
+
+                                            McToggleSetting(
+                                                title = "Always Day",
+                                                subtitle = "Lock daylight and pause day/night cycle",
+                                                checked = alwaysDayEnabled,
+                                                onCheckedChange = onAlwaysDayToggle,
+                                                testTag = "always_day_switch"
+                                            )
+
+                                            if (onRegenerateWorld != null) {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .background(McColors.DarkInsetBg)
+                                                        .padding(10.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "Regenerate Current Terrain",
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color.White
+                                                    )
+                                                    Text(
+                                                        text = "Rebuilds chunks for the current world seed and resets your spawn height.",
+                                                        fontSize = 11.sp,
+                                                        color = McColors.TextMuted
+                                                    )
+                                                    MinecraftButton(
+                                                        text = "Regenerate World",
+                                                        style = McButtonStyle.DARK_STONE,
+                                                        onClick = {
+                                                            onRegenerateWorld()
+                                                            onDismiss()
+                                                        },
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .testTag("regenerate_world_button")
+                                                    )
+                                                }
+                                            }
+
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(McColors.DarkInsetBg)
+                                                    .padding(10.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "Version",
+                                                    fontSize = 12.sp,
+                                                    color = McColors.TextMuted
+                                                )
+                                                Text(
+                                                    text = "NovaCraft v1.0.0",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    color = McColors.SplashYellow
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun McSettingsCategoryTab(
+    category: SettingsCategory,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bg = if (isSelected) McColors.GreenBase else McColors.StoneBtnBase
+    val contentColor = if (isSelected) Color.White else McColors.TextDark
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .background(McColors.OuterBorder)
+            .padding(1.5.dp)
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = category.icon,
+                contentDescription = category.label,
+                tint = contentColor,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = category.label,
+                fontSize = 13.sp,
+                fontWeight = if (isSelected) FontWeight.Black else FontWeight.Bold,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun McSectionHeader(title: String) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        MinecraftShadowText(
+            text = title,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Black,
+            fontFamily = FontFamily.Monospace,
+            color = McColors.SplashYellow,
+            maxLines = 1
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.5.dp)
+                .background(Color(0xFF474950))
+        )
+    }
+}
+
+@Composable
+private fun McSliderSetting(
+    title: String,
+    subtitle: String,
+    valueText: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+    testTag: String
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(McColors.DarkInsetBg)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    fontSize = 11.sp,
+                    color = McColors.TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .background(Color(0xFF2D2E32))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = valueText,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    color = McColors.SplashYellow,
+                    maxLines = 1
+                )
+            }
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            colors = SliderDefaults.colors(
+                thumbColor = McColors.GreenLight,
+                activeTrackColor = McColors.GreenBase,
+                inactiveTrackColor = Color(0xFF4C4E54)
+            ),
+            modifier = Modifier.testTag(testTag)
+        )
+    }
+}
+
+@Composable
+private fun McToggleSetting(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 52.dp)
+            .background(McColors.DarkInsetBg)
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .testTag(testTag),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                fontSize = 11.sp,
+                color = McColors.TextMuted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        // Authentic MCPE Pixel Switch
+        Box(
+            modifier = Modifier
+                .width(54.dp)
+                .height(28.dp)
+                .background(McColors.OuterBorder)
+                .padding(1.5.dp)
+                .background(if (checked) McColors.GreenBase else Color(0xFF4B4D52))
+                .padding(2.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(if (checked) Alignment.CenterEnd else Alignment.CenterStart)
+                    .size(width = 22.dp, height = 21.dp)
+                    .background(McColors.StoneBtnBase)
+            )
+        }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.CameraPerspectiveOptions(
+    selected: CameraPerspective,
+    onSelect: (CameraPerspective) -> Unit
+) {
+    for (perspective in CameraPerspective.values()) {
+        val tag = when (perspective) {
+            CameraPerspective.FIRST_PERSON -> "camera_mode_fps"
+            CameraPerspective.THIRD_PERSON_BACK -> "camera_mode_third_back"
+            CameraPerspective.THIRD_PERSON_FRONT -> "camera_mode_third_front"
+        }
+        CameraOptionChip(
+            label = perspective.label,
+            isSelected = selected == perspective,
+            onClick = { onSelect(perspective) },
+            modifier = Modifier
+                .weight(1f)
+                .testTag(tag)
+        )
+    }
+}
+
+@Composable
+private fun CameraPerspectiveOptions(
+    selected: CameraPerspective,
+    onSelect: (CameraPerspective) -> Unit,
+    isRow: Boolean
+) {
+    if (isRow) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            CameraPerspectiveOptions(selected = selected, onSelect = onSelect)
+        }
+    } else {
+        for (perspective in CameraPerspective.values()) {
+            val tag = when (perspective) {
+                CameraPerspective.FIRST_PERSON -> "camera_mode_fps"
+                CameraPerspective.THIRD_PERSON_BACK -> "camera_mode_third_back"
+                CameraPerspective.THIRD_PERSON_FRONT -> "camera_mode_third_front"
+            }
+            CameraOptionChip(
+                label = perspective.label,
+                isSelected = selected == perspective,
+                onClick = { onSelect(perspective) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(tag)
+            )
+        }
+    }
+}
+
+@Composable
+private fun CameraOptionChip(
+    label: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val border = if (isSelected) McColors.GreenLight else McColors.OuterBorder
+    val bg = if (isSelected) McColors.GreenBase else Color(0xFF3A3C42)
+
+    Box(
+        modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .background(border)
+            .padding(2.dp)
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            if (isSelected) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = "Selected",
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Text(
+                text = label,
+                fontSize = 11.5.sp,
+                fontWeight = if (isSelected) FontWeight.Black else FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}

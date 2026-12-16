@@ -1,0 +1,4 @@
+# ninja log v5
+3	3483	1797428757857178781	CMakeFiles/novacraft_vk.dir/vulkan_jni.cpp.o	92382c6a9470d493
+0	5647	1797428760016969158	CMakeFiles/novacraft_vk.dir/vulkan_renderer.cpp.o	ee72de78a46eb80c
+5647	5735	1797428760109826312	/app/applet/app/build/intermediates/cxx/RelWithDebInfo/3m3xj1q1/obj/x86/libnovacraft_vk.so	a2a39b7d6f0a8630
