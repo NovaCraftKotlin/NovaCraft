@@ -115,7 +115,8 @@ fun MinecraftCharacter3DView(
     height: Dp = 170.dp,
     initialYawDeg: Float = -26f,
     initialPitchDeg: Float = 8f,
-    animateIdle: Boolean = true
+    animateIdle: Boolean = true,
+    viewTag: String = "inventory_character_3d_view"
 ) {
     var yawDeg by remember { mutableFloatStateOf(initialYawDeg) }
     var pitchDeg by remember { mutableFloatStateOf(initialPitchDeg) }
@@ -165,7 +166,7 @@ fun MinecraftCharacter3DView(
                     pitchDeg = (pitchDeg - dragAmount.y * 0.45f).coerceIn(-34f, 34f)
                 }
             }
-            .testTag("inventory_character_3d_view")
+            .testTag(viewTag)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val scalePx = minOf(size.width / 19.5f, size.height / 35.5f)

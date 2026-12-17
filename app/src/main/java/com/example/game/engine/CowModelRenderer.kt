@@ -389,6 +389,10 @@ class CowModelRenderer {
     }
 
     private fun buildItemDropBuffer(type: BlockType): Pair<FloatBuffer, Int> {
+        if (HeldItemMeshBuilder.isCustom3dHeldItem(type)) {
+            val mesh = HeldItemMeshBuilder.getOrBuild(type, scale = 0.24f)
+            return mesh.buffer to mesh.vertexCount
+        }
         if (!type.isFlatItemIcon) {
             val cubeBuf = buildBoxUV(
                 hx = 0.145f, hy = 0.145f, hz = 0.145f,

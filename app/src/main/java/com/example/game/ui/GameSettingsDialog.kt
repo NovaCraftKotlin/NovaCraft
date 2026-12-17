@@ -504,7 +504,7 @@ fun GameSettingsDialog(
                                                     color = McColors.TextMuted
                                                 )
                                                 Text(
-                                                    text = "NovaCraft v1.1.3",
+                                                    text = "NovaCraft v1.1.4",
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     fontFamily = FontFamily.Monospace,

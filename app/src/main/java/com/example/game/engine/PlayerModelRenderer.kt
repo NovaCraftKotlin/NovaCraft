@@ -165,7 +165,11 @@ class PlayerModelRenderer {
                 }
                 heldBlockBuffer?.let { blockBuf ->
                     GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, blockTextureId)
-                    if (heldBlock.isPickaxe) {
+                    if (HeldItemMeshBuilder.isCustom3dHeldItem(heldBlock)) {
+                        Matrix.translateM(partMatrix, 0, -0.01f, -5.8f * P, 3.2f * P)
+                        Matrix.rotateM(partMatrix, 0, 14f, 1f, 0f, 0f)
+                        Matrix.rotateM(partMatrix, 0, -24f, 0f, 1f, 0f)
+                    } else if (heldBlock.isPickaxe) {
                         Matrix.translateM(partMatrix, 0, -0.01f, -6.5f * P, 4.6f * P)
                         Matrix.rotateM(partMatrix, 0, -90f, 0f, 1f, 0f)
                         Matrix.rotateM(partMatrix, 0, -12f, 0f, 0f, 1f)
@@ -312,6 +316,13 @@ class PlayerModelRenderer {
     }
 
     private fun buildHeldBlockBuffer(block: BlockType): Pair<FloatBuffer, Int> {
+        if (HeldItemMeshBuilder.isCustom3dHeldItem(block)) {
+            val mesh = HeldItemMeshBuilder.getOrBuild(
+                block = block,
+                scale = if (block == BlockType.OAK_DOOR) 0.135f else 0.15f
+            )
+            return mesh.buffer to mesh.vertexCount
+        }
         if (block.isFlatItemIcon) {
             val isWeaponOrTool = block.isSword || block.isPickaxe
             val mesh = ExtrudedItemMesh.getOrBuild(

@@ -230,7 +230,7 @@ fun GamePauseDialog(
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         PauseInfoRow(label = "Camera", value = cameraPerspective.label)
-                                        PauseInfoRow(label = "Version", value = "NovaCraft v1.1.3")
+                                        PauseInfoRow(label = "Version", value = "NovaCraft v1.1.4")
                                         PauseInfoRow(label = "Save", value = "Auto-saved on Exit")
                                     }
                                 }

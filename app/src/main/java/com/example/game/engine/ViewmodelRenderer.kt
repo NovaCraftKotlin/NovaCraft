@@ -295,6 +295,34 @@ class ViewmodelRenderer {
         val eatCrunch = if (isEating) sin(eatProgress * 4.0f * PI.toFloat()) * eatEnv else 0.0f
 
         when {
+            HeldItemMeshBuilder.isCustom3dHeldItem(heldBlock) -> {
+                val posX = 0.29f + bobX + swingTransX
+                val posY = when (heldBlock) {
+                    BlockType.OAK_DOOR -> -0.17f
+                    BlockType.TORCH, BlockType.REDSTONE_TORCH -> -0.18f
+                    else -> -0.20f
+                } + bobY + swingTransY
+                val posZ = -0.50f + bobZ + swingTransZ
+
+                Matrix.translateM(viewmodelModel, 0, posX, posY, posZ)
+                when (heldBlock) {
+                    BlockType.TORCH, BlockType.REDSTONE_TORCH -> {
+                        Matrix.rotateM(viewmodelModel, 0, 10f + bobPitch * 0.6f + swingRotX, 1f, 0f, 0f)
+                        Matrix.rotateM(viewmodelModel, 0, -22f + swingRotY, 0f, 1f, 0f)
+                        Matrix.rotateM(viewmodelModel, 0, -8f + bobRoll + swingRotZ, 0f, 0f, 1f)
+                    }
+                    BlockType.OAK_TRAPDOOR, BlockType.PRESSURE_PLATE -> {
+                        Matrix.rotateM(viewmodelModel, 0, 26f + bobPitch * 0.6f + swingRotX, 1f, 0f, 0f)
+                        Matrix.rotateM(viewmodelModel, 0, -36f + swingRotY, 0f, 1f, 0f)
+                        Matrix.rotateM(viewmodelModel, 0, -6f + bobRoll + swingRotZ, 0f, 0f, 1f)
+                    }
+                    else -> {
+                        Matrix.rotateM(viewmodelModel, 0, 16f + bobPitch * 0.6f + swingRotX, 1f, 0f, 0f)
+                        Matrix.rotateM(viewmodelModel, 0, -34f + swingRotY, 0f, 1f, 0f)
+                        Matrix.rotateM(viewmodelModel, 0, -6f + bobRoll + swingRotZ, 0f, 0f, 1f)
+                    }
+                }
+            }
             !heldBlock.isFlatItemIcon -> {
                 val posX = 0.30f + bobX + swingTransX
                 val posY = -0.22f + bobY + swingTransY
@@ -360,6 +388,15 @@ class ViewmodelRenderer {
     }
 
     private fun buildHeldBlockMesh(block: BlockType): Pair<FloatBuffer, Int> {
+        if (HeldItemMeshBuilder.isCustom3dHeldItem(block)) {
+            val scale = when (block) {
+                BlockType.OAK_DOOR -> 0.128f
+                BlockType.TORCH, BlockType.REDSTONE_TORCH -> 0.155f
+                else -> 0.135f
+            }
+            val mesh = HeldItemMeshBuilder.getOrBuild(block, scale)
+            return mesh.buffer to mesh.vertexCount
+        }
         if (block.isFlatItemIcon) {
             val extent = when {
                 block.isPickaxe -> 0.165f

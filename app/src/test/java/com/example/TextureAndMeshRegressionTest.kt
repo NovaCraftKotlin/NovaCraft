@@ -315,4 +315,78 @@ class TextureAndMeshRegressionTest {
             viewmodel.update(0.03f, isMoving = false, moveSpeedRatio = 0f)
         }
     }
+
+    @Test
+    fun inventoryIcons_areCenteredWithoutBottomClipping_and_held3dMeshesMatchRedesignedItems() {
+        val sampleBlocks = listOf(
+            BlockType.GRASS,
+            BlockType.STONE,
+            BlockType.DIAMOND_ORE,
+            BlockType.LEVER,
+            BlockType.OAK_DOOR,
+            BlockType.OAK_TRAPDOOR,
+            BlockType.OAK_FENCE,
+            BlockType.OAK_FENCE_GATE,
+            BlockType.TORCH,
+            BlockType.REDSTONE_TORCH,
+            BlockType.STONE_BUTTON,
+            BlockType.PRESSURE_PLATE,
+            BlockType.IRON_INGOT,
+            BlockType.SLIMEBALL,
+            BlockType.APPLE,
+            BlockType.REDSTONE,
+            BlockType.REPEATER,
+            BlockType.DIAMOND_PICKAXE
+        )
+
+        for (block in sampleBlocks) {
+            val pixels = com.example.game.ui.renderIsometricBlockPixels(block, 32)
+            assertEquals(32 * 32, pixels.size)
+            var minX = 32
+            var maxX = -1
+            var minY = 32
+            var maxY = -1
+            for (y in 0 until 32) {
+                for (x in 0 until 32) {
+                    if ((pixels[y * 32 + x] ushr 24) >= 10) {
+                        if (x < minX) minX = x
+                        if (x > maxX) maxX = x
+                        if (y < minY) minY = y
+                        if (y > maxY) maxY = y
+                    }
+                }
+            }
+            assertTrue("${block.displayName} must render visible pixels", maxX >= minX && maxY >= minY)
+            val centerX = (minX + maxX) * 0.5f
+            val centerY = (minY + maxY) * 0.5f
+            assertTrue("${block.displayName} centerX ($centerX) should be near 15.5", kotlin.math.abs(centerX - 15.5f) <= 2.0f)
+            assertTrue("${block.displayName} centerY ($centerY) should be near 15.5", kotlin.math.abs(centerY - 15.5f) <= 2.0f)
+        }
+
+        val custom3dHeld = listOf(
+            BlockType.TORCH,
+            BlockType.REDSTONE_TORCH,
+            BlockType.LEVER,
+            BlockType.OAK_DOOR,
+            BlockType.OAK_TRAPDOOR,
+            BlockType.OAK_FENCE,
+            BlockType.OAK_FENCE_GATE,
+            BlockType.STONE_BUTTON,
+            BlockType.PRESSURE_PLATE
+        )
+        for (item in custom3dHeld) {
+            assertTrue("${item.displayName} must use 3D held model", com.example.game.engine.HeldItemMeshBuilder.isCustom3dHeldItem(item))
+            val mesh = com.example.game.engine.HeldItemMeshBuilder.build(item, scale = 0.145f)
+            assertTrue("${item.displayName} vertexCount >= 36", mesh.vertexCount >= 36)
+            assertEquals(0, mesh.vertexCount % 6)
+            val floats = FloatArray(mesh.vertexCount * Chunk.ENTITY_FLOATS_PER_VERTEX)
+            mesh.buffer.position(0)
+            mesh.buffer.get(floats)
+            for (v in 0 until mesh.vertexCount) {
+                val base = v * Chunk.ENTITY_FLOATS_PER_VERTEX
+                assertTrue("u in [0,1]", floats[base + 6] in 0f..1f)
+                assertTrue("v in [0,1]", floats[base + 7] in 0f..1f)
+            }
+        }
+    }
 }

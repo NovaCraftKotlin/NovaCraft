@@ -62,13 +62,18 @@ private fun renderIsometricBlockBitmap(block: BlockType): Bitmap {
 
     val iconSize = 32
     val bmp = Bitmap.createBitmap(iconSize, iconSize, Bitmap.Config.ARGB_8888)
+    val pixels = renderIsometricBlockPixels(block, iconSize)
+    bmp.setPixels(pixels, 0, iconSize, 0, 0, iconSize, iconSize)
+    isometricBitmapCache[block] = bmp
+    return bmp
+}
 
+internal fun renderIsometricBlockPixels(block: BlockType, iconSize: Int = 32): IntArray {
     if (isCustom3dIconBlock(block)) {
         val pixels = renderCustom3dIconPixels(block, iconSize)
+        centerPixelsInCanvas(pixels, iconSize, reserveBorder = 1)
         applySilhouetteOutline(pixels, iconSize)
-        bmp.setPixels(pixels, 0, iconSize, 0, 0, iconSize, iconSize)
-        isometricBitmapCache[block] = bmp
-        return bmp
+        return pixels
     }
 
     if (block.isFlatItemIcon) {
@@ -86,9 +91,8 @@ private fun renderIsometricBlockBitmap(block: BlockType): Bitmap {
                 pixels[(oy + 1) * iconSize + ox + 1] = c
             }
         }
-        bmp.setPixels(pixels, 0, iconSize, 0, 0, iconSize, iconSize)
-        isometricBitmapCache[block] = bmp
-        return bmp
+        centerPixelsInCanvas(pixels, iconSize, reserveBorder = 0)
+        return pixels
     }
 
     val topPixels = TextureAtlas.getTilePixels(block.topTex)
@@ -97,7 +101,7 @@ private fun renderIsometricBlockBitmap(block: BlockType): Bitmap {
 
     val pixels = IntArray(iconSize * iconSize) { 0 }
     val originX = 15.5f
-    val originY = 15.0f
+    val originY = 14.0f
 
     // 1. TOP FACE (100% brightness)
     for (v in 0 until 16) {
@@ -105,8 +109,8 @@ private fun renderIsometricBlockBitmap(block: BlockType): Bitmap {
             val color = topPixels[v * 16 + u]
             if ((color ushr 24) == 0) continue
 
-            val px = (originX + (u - v) * 0.84f).roundToInt()
-            val py = (originY - 7.5f + (u + v) * 0.42f).roundToInt()
+            val px = (originX + (u - v) * 0.78f).roundToInt()
+            val py = (originY - 7.0f + (u + v) * 0.39f).roundToInt()
 
             setPixelSafe(pixels, iconSize, px, py, color, 1.0f)
             setPixelSafe(pixels, iconSize, px + 1, py, color, 1.0f)
@@ -119,8 +123,8 @@ private fun renderIsometricBlockBitmap(block: BlockType): Bitmap {
             val color = sidePixels[y * 16 + u]
             if ((color ushr 24) == 0) continue
 
-            val px = (originX - 13.0f + u * 0.84f).roundToInt()
-            val py = (originY - 1.0f + u * 0.42f + y * 0.82f).roundToInt()
+            val px = (originX - 12.1f + u * 0.78f).roundToInt()
+            val py = (originY - 0.9f + u * 0.39f + y * 0.76f).roundToInt()
 
             setPixelSafe(pixels, iconSize, px, py, color, 0.62f)
             setPixelSafe(pixels, iconSize, px, py + 1, color, 0.62f)
@@ -133,19 +137,67 @@ private fun renderIsometricBlockBitmap(block: BlockType): Bitmap {
             val color = frontPixels[y * 16 + u]
             if ((color ushr 24) == 0) continue
 
-            val px = (originX + u * 0.84f).roundToInt()
-            val py = (originY + 5.5f - u * 0.42f + y * 0.82f).roundToInt()
+            val px = (originX + u * 0.78f).roundToInt()
+            val py = (originY + 5.2f - u * 0.39f + y * 0.76f).roundToInt()
 
             setPixelSafe(pixels, iconSize, px, py, color, 0.82f)
             setPixelSafe(pixels, iconSize, px, py + 1, color, 0.82f)
         }
     }
 
+    centerPixelsInCanvas(pixels, iconSize, reserveBorder = 1)
     applySilhouetteOutline(pixels, iconSize)
+    return pixels
+}
 
-    bmp.setPixels(pixels, 0, iconSize, 0, 0, iconSize, iconSize)
-    isometricBitmapCache[block] = bmp
-    return bmp
+private fun centerPixelsInCanvas(pixels: IntArray, size: Int, reserveBorder: Int) {
+    var minX = size
+    var maxX = -1
+    var minY = size
+    var maxY = -1
+    for (y in 0 until size) {
+        val rowOffset = y * size
+        for (x in 0 until size) {
+            if ((pixels[rowOffset + x] ushr 24) >= 10) {
+                if (x < minX) minX = x
+                if (x > maxX) maxX = x
+                if (y < minY) minY = y
+                if (y > maxY) maxY = y
+            }
+        }
+    }
+    if (maxX < minX || maxY < minY) return
+
+    val targetCenter = (size - 1) * 0.5f
+    val rawDx = (targetCenter - (minX + maxX) * 0.5f).roundToInt()
+    val rawDy = (targetCenter - (minY + maxY) * 0.5f).roundToInt()
+
+    val minAllowedDx = reserveBorder - minX
+    val maxAllowedDx = (size - 1 - reserveBorder) - maxX
+    val dx = if (minAllowedDx <= maxAllowedDx) rawDx.coerceIn(minAllowedDx, maxAllowedDx) else 0
+
+    val minAllowedDy = reserveBorder - minY
+    val maxAllowedDy = (size - 1 - reserveBorder) - maxY
+    val dy = if (minAllowedDy <= maxAllowedDy) rawDy.coerceIn(minAllowedDy, maxAllowedDy) else 0
+
+    if (dx == 0 && dy == 0) return
+
+    val shifted = IntArray(size * size)
+    for (y in 0 until size) {
+        val ny = y + dy
+        if (ny !in 0 until size) continue
+        val srcRow = y * size
+        val dstRow = ny * size
+        for (x in 0 until size) {
+            val c = pixels[srcRow + x]
+            if ((c ushr 24) == 0) continue
+            val nx = x + dx
+            if (nx in 0 until size) {
+                shifted[dstRow + nx] = c
+            }
+        }
+    }
+    shifted.copyInto(pixels)
 }
 
 private fun renderCustom3dIconPixels(block: BlockType, size: Int): IntArray {
@@ -155,8 +207,8 @@ private fun renderCustom3dIconPixels(block: BlockType, size: Int): IntArray {
     fun plotIsoPoint(wx: Float, wy: Float, wz: Float, color: Int, light: Float, bias: Float = 0f) {
         val a = (color ushr 24) and 0xFF
         if (a < 20) return
-        val sx = (15.5f + (wx - wz) * 12.6f).roundToInt()
-        val sy = (21.6f + (wx + wz - 1.0f) * 6.3f - wy * 12.6f).roundToInt()
+        val sx = (15.5f + (wx - wz) * 11.6f).roundToInt()
+        val sy = (18.8f + (wx + wz - 1.0f) * 5.8f - wy * 11.6f).roundToInt()
         val zDepth = wx + wz + wy * 0.92f + bias
         val shaded = shadeArgb(color, light)
 

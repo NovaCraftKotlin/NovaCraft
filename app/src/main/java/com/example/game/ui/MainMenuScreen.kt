@@ -10,7 +10,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -122,8 +121,6 @@ fun MainMenuScreen(
                 else -> 32.sp
             }
             val emblemSize = if (isCompactHeight || isNarrow) 28.dp else 34.dp
-            val dollHeight = (availHeight * if (isCompactHeight) 0.44f else 0.48f).coerceIn(106.dp, 190.dp)
-            val dollWidth = dollHeight * 0.56f
 
             Box(
                 modifier = Modifier
@@ -132,7 +129,7 @@ fun MainMenuScreen(
                 contentAlignment = Alignment.Center
             ) {
                 if (!isNarrow) {
-                    // Wide / Landscape two-column showcase: Menu Controls (Left) + Character Card (Right)
+                    // Wide / Landscape two-column showcase: Menu Controls (Left) + 3D Character Card (Right)
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
@@ -140,20 +137,20 @@ fun MainMenuScreen(
                         horizontalArrangement = Arrangement.spacedBy(20.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Left Column: Title & Actions
+                        // Left Column: Title & Core Actions
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                             modifier = Modifier
-                                .weight(1.25f)
+                                .weight(1.22f)
                                 .verticalScroll(rememberScrollState())
                         ) {
                             TitlePlaque(titleSize = titleSize, emblemSize = emblemSize, compact = isCompactHeight)
 
-                            Spacer(modifier = Modifier.height(if (isCompactHeight) 10.dp else 16.dp))
+                            Spacer(modifier = Modifier.height(if (isCompactHeight) 12.dp else 18.dp))
 
                             Column(
-                                verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 7.dp else 9.dp),
+                                verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 8.dp else 10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -171,17 +168,6 @@ fun MainMenuScreen(
                                 )
 
                                 MinecraftButton(
-                                    text = "Change Character",
-                                    style = McButtonStyle.STONE,
-                                    leadingIcon = Icons.Default.Face,
-                                    fontSize = 14.sp,
-                                    onClick = onChangeCharacter,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("change_character_button")
-                                )
-
-                                MinecraftButton(
                                     text = "Settings",
                                     style = McButtonStyle.STONE,
                                     leadingIcon = Icons.Default.Settings,
@@ -193,23 +179,21 @@ fun MainMenuScreen(
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 12.dp))
+                            Spacer(modifier = Modifier.height(if (isCompactHeight) 10.dp else 14.dp))
 
                             VersionFooterTag()
                         }
 
-                        // Right Column: Character Showcase with Name at Top
+                        // Right Column: Standing 3D Character Showcase (Name top, 3D model center, Skin Editor bottom)
                         CharacterMenuCard(
                             playerName = playerName,
                             skinBitmap = skinBitmap,
                             skinRevision = skinRevision,
-                            dollWidth = dollWidth,
-                            dollHeight = dollHeight,
-                            onClick = onChangeCharacter,
+                            onSkinEditorClick = onChangeCharacter,
                             modifier = Modifier
-                                .weight(0.75f)
-                                .fillMaxHeight(0.86f)
-                                .widthIn(max = 260.dp)
+                                .weight(0.78f)
+                                .fillMaxHeight(0.92f)
+                                .widthIn(max = 270.dp)
                         )
                     }
                 } else {
@@ -227,12 +211,11 @@ fun MainMenuScreen(
                             playerName = playerName,
                             skinBitmap = skinBitmap,
                             skinRevision = skinRevision,
-                            dollWidth = 76.dp,
-                            dollHeight = 136.dp,
-                            onClick = onChangeCharacter,
+                            onSkinEditorClick = onChangeCharacter,
+                            compactPortrait = true,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .widthIn(max = 240.dp)
+                                .widthIn(max = 250.dp)
                         )
 
                         Column(
@@ -251,17 +234,6 @@ fun MainMenuScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("play_game_button")
-                            )
-
-                            MinecraftButton(
-                                text = "Change Character",
-                                style = McButtonStyle.STONE,
-                                leadingIcon = Icons.Default.Face,
-                                fontSize = 14.sp,
-                                onClick = onChangeCharacter,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("change_character_button")
                             )
 
                             MinecraftButton(
@@ -354,7 +326,7 @@ private fun TitlePlaque(
                     .padding(horizontal = 10.dp, vertical = 3.dp)
             ) {
                 MinecraftShadowText(
-                    text = "REDSTONE & 3D UI UPDATE • 1.1.3",
+                    text = "3D CHARACTER & ITEMS • 1.1.4",
                     fontSize = if (compact) 9.5.sp else 11.sp,
                     fontWeight = FontWeight.ExtraBold,
                     fontFamily = FontFamily.Monospace,
@@ -372,22 +344,19 @@ private fun CharacterMenuCard(
     playerName: String,
     skinBitmap: Bitmap,
     skinRevision: Int,
-    dollWidth: androidx.compose.ui.unit.Dp,
-    dollHeight: androidx.compose.ui.unit.Dp,
-    onClick: () -> Unit,
+    onSkinEditorClick: () -> Unit,
+    compactPortrait: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     MinecraftBeveledPanel(
         darkTheme = true,
         borderWidth = 2.dp,
         bevelWidth = 2.5.dp,
-        contentPadding = 12.dp,
-        modifier = modifier
-            .clickable(onClick = onClick)
-            .testTag("main_menu_character_card")
+        contentPadding = 10.dp,
+        modifier = modifier.testTag("main_menu_character_card")
     ) {
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = if (compactPortrait) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -413,35 +382,41 @@ private fun CharacterMenuCard(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Character Pedestal
-            Box(
-                modifier = Modifier
-                    .weight(1f, fill = false)
+            // Standing Interactive 3D Character Pedestal
+            BoxWithConstraints(
+                modifier = (if (compactPortrait) Modifier.height(152.dp) else Modifier.weight(1f))
                     .fillMaxWidth()
                     .background(Color(0xFF18181A))
                     .border(1.5.dp, Color(0xFF3C3D42))
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
-                MinecraftCharacterPaperDoll(
+                val charH = maxHeight.coerceIn(92.dp, 210.dp)
+                val charW = minOf(maxWidth, charH * 0.72f)
+                MinecraftCharacter3DView(
                     skinBitmap = skinBitmap,
                     skinRevision = skinRevision,
-                    width = dollWidth,
-                    height = dollHeight,
-                    playerName = null,
-                    animateIdle = true
+                    width = charW,
+                    height = charH,
+                    initialYawDeg = -22f,
+                    initialPitchDeg = 6f,
+                    animateIdle = true,
+                    viewTag = "main_menu_character_3d"
                 )
             }
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            Text(
-                text = "Tap to customize skin",
-                fontSize = 10.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                color = McColors.TextMuted,
-                maxLines = 1
+            // Bottom Skin Editor Button
+            MinecraftButton(
+                text = "Skin Editor",
+                style = McButtonStyle.STONE,
+                leadingIcon = Icons.Default.Face,
+                fontSize = 13.sp,
+                onClick = onSkinEditorClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("main_menu_skin_editor_button")
             )
         }
     }
@@ -455,7 +430,7 @@ private fun VersionFooterTag() {
             .padding(horizontal = 12.dp, vertical = 4.dp)
     ) {
         MinecraftShadowText(
-            text = "NovaCraft v1.1.3",
+            text = "NovaCraft v1.1.4",
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
