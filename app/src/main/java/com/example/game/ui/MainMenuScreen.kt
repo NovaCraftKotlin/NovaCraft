@@ -354,7 +354,7 @@ private fun TitlePlaque(
                     .padding(horizontal = 10.dp, vertical = 3.dp)
             ) {
                 MinecraftShadowText(
-                    text = "POLISH & UI UPDATE • 1.1.2",
+                    text = "REDSTONE & 3D UI UPDATE • 1.1.3",
                     fontSize = if (compact) 9.5.sp else 11.sp,
                     fontWeight = FontWeight.ExtraBold,
                     fontFamily = FontFamily.Monospace,
@@ -455,7 +455,7 @@ private fun VersionFooterTag() {
             .padding(horizontal = 12.dp, vertical = 4.dp)
     ) {
         MinecraftShadowText(
-            text = "NovaCraft v1.1.2",
+            text = "NovaCraft v1.1.3",
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,

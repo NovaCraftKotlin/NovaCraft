@@ -24,11 +24,14 @@ class SkyAndCloudRenderer {
 
     companion object {
         private const val TAG = "SkyAndCloudRenderer"
-        private const val CLOUD_GRID = 32
-        private const val CLOUD_CELL_SIZE = 10.5f
-        private const val CLOUD_TILE_SPAN = CLOUD_GRID * CLOUD_CELL_SIZE // 336m seamless cloud sheet
-        private const val CLOUD_HEIGHT = 3.2f
-        private const val CLOUD_Y = 74.0f
+        private const val CLOUD_GRID = 44
+        private const val CLOUD_CELL_SIZE = 8.0f
+        private const val CLOUD_TILE_SPAN = CLOUD_GRID * CLOUD_CELL_SIZE // 352m seamless cloud sheet
+        private const val CLOUD_HEIGHT = 2.8f
+        private const val CLOUD_CROWN_HEIGHT = 4.9f
+        private const val CLOUD_Y = 72.0f
+        private const val CLOUD_SPEED_X = 3.85f
+        private const val CLOUD_SPEED_Z = 0.95f
 
         private const val UNLIT_COLOR_VERT_ES3 = """#version 300 es
             uniform mat4 u_MVPMatrix;
@@ -142,6 +145,7 @@ class SkyAndCloudRenderer {
     private val quadData = FloatArray(6 * 5) // 6 vertices * (x,y,z,u,v)
 
     private var cloudDrift = 0f
+    private var cloudDriftZ = 0f
     private var skyTimer = 0f
 
     private val workMatrix = FloatArray(16)
@@ -185,7 +189,8 @@ class SkyAndCloudRenderer {
 
     fun update(deltaSec: Float) {
         skyTimer += deltaSec
-        cloudDrift = (cloudDrift + deltaSec * 0.85f) % CLOUD_TILE_SPAN
+        cloudDrift = (cloudDrift + deltaSec * CLOUD_SPEED_X) % CLOUD_TILE_SPAN
+        cloudDriftZ = (cloudDriftZ + deltaSec * CLOUD_SPEED_Z) % CLOUD_TILE_SPAN
     }
 
     /**
@@ -291,9 +296,9 @@ class SkyAndCloudRenderer {
         GLES20.glUseProgram(colorProgram)
         GLES20.glUniform4f(cTintLoc, tintR, tintG, tintB, cloudAlpha)
 
-        // Snap a symmetric 2x2 grid of 336m patches around nearest tile corner to eliminate popping
+        // Snap a symmetric 2x2 grid of 352m drifting patches around nearest tile corner to eliminate popping
         val nearestX = Math.round((camX - cloudDrift) / CLOUD_TILE_SPAN).toFloat() * CLOUD_TILE_SPAN + cloudDrift
-        val nearestZ = Math.round(camZ / CLOUD_TILE_SPAN).toFloat() * CLOUD_TILE_SPAN
+        val nearestZ = Math.round((camZ - cloudDriftZ) / CLOUD_TILE_SPAN).toFloat() * CLOUD_TILE_SPAN + cloudDriftZ
 
         for (tz in -1..0) {
             for (tx in -1..0) {
@@ -481,24 +486,26 @@ class SkyAndCloudRenderer {
 
     private fun buildCloudMesh() {
         var grid = Array(CLOUD_GRID) { BooleanArray(CLOUD_GRID) }
+        val densityGrid = Array(CLOUD_GRID) { FloatArray(CLOUD_GRID) }
 
-        // Multi-octave periodic wrapped harmonic noise creates broad, sweeping wind-elongated
-        // Minecraft-style cloud continents that tile with zero seams across boundaries.
+        // Multi-octave periodic wrapped harmonic noise creates broad, billowing cumulus
+        // cloud banks that tile seamlessly across boundaries.
         for (z in 0 until CLOUD_GRID) {
             val az = z.toDouble() * 2.0 * PI / CLOUD_GRID
             for (x in 0 until CLOUD_GRID) {
                 val ax = x.toDouble() * 2.0 * PI / CLOUD_GRID
 
-                val f1 = sin(ax + 0.4) * cos(2.0 * az - 0.7) * 0.55
-                val f2 = cos(2.0 * ax - az + 1.1) * sin(3.0 * az + 0.2) * 0.36
+                val f1 = sin(ax + 0.4) * cos(2.0 * az - 0.7) * 0.56
+                val f2 = cos(2.0 * ax - az + 1.1) * sin(3.0 * az + 0.2) * 0.38
                 val f3 = sin(3.0 * ax + 2.0 * az + 2.3) * cos(4.0 * az - ax) * 0.24
                 val f4 = cos(5.0 * ax + 4.0 * az - 0.9) * 0.14
-                val density = f1 + f2 + f3 + f4
-                grid[x][z] = density > 0.15
+                val density = (f1 + f2 + f3 + f4).toFloat()
+                densityGrid[x][z] = density
+                grid[x][z] = density > 0.12f
             }
         }
 
-        // Cellular smoothing pass eliminates isolated 1-cell flecks and shapes crisp voxel cloud banks
+        // Cellular smoothing pass eliminates isolated 1-cell flecks and shapes sculpted voxel cloud banks
         repeat(2) {
             val next = Array(CLOUD_GRID) { BooleanArray(CLOUD_GRID) }
             for (z in 0 until CLOUD_GRID) {
@@ -518,7 +525,20 @@ class SkyAndCloudRenderer {
             grid = next
         }
 
-        val list = ArrayList<Float>(32768)
+        // Inner elevated cumulus crowns wherever clouds are thick & surrounded
+        val crownGrid = Array(CLOUD_GRID) { BooleanArray(CLOUD_GRID) }
+        for (z in 0 until CLOUD_GRID) {
+            for (x in 0 until CLOUD_GRID) {
+                if (!grid[x][z]) continue
+                val nN = grid[x][(z + 1) % CLOUD_GRID]
+                val nS = grid[x][(z - 1 + CLOUD_GRID) % CLOUD_GRID]
+                val nE = grid[(x + 1) % CLOUD_GRID][z]
+                val nW = grid[(x - 1 + CLOUD_GRID) % CLOUD_GRID][z]
+                crownGrid[x][z] = nN && nS && nE && nW && densityGrid[x][z] > 0.22f
+            }
+        }
+
+        val list = ArrayList<Float>(49152)
         var verts = 0
 
         fun addQuad(
@@ -545,25 +565,38 @@ class SkyAndCloudRenderer {
                 val z0 = z * CLOUD_CELL_SIZE
                 val z1 = z0 + CLOUD_CELL_SIZE
                 val y0 = 0f
-                val y1 = CLOUD_HEIGHT
+                val isCrown = crownGrid[x][z]
+                val yTop = if (isCrown) CLOUD_CROWN_HEIGHT else CLOUD_HEIGHT
 
-                // Top (+Y): bright sunlit cloud crown
-                addQuad(x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1, 1.00f, 1.00f, 1.00f)
+                // Top (+Y): bright sunlit cloud crown (extra luminous on upper cumulus puffs)
+                val topR = if (isCrown) 1.00f else 0.96f
+                val topG = if (isCrown) 1.00f else 0.97f
+                val topB = 1.00f
+                addQuad(x0, yTop, z0, x1, yTop, z0, x1, yTop, z1, x0, yTop, z1, topR, topG, topB)
                 // Bottom (-Y): soft sky-tinted shadow underside
-                addQuad(x0, y0, z1, x1, y0, z1, x1, y0, z0, x0, y0, z0, 0.78f, 0.82f, 0.89f)
+                addQuad(x0, y0, z1, x1, y0, z1, x1, y0, z0, x0, y0, z0, 0.76f, 0.81f, 0.90f)
 
-                // Exposed Perimeter Side Faces with crisp directional volume
-                if (!grid[x][(z + 1) % CLOUD_GRID]) {
-                    addQuad(x1, y1, z1, x0, y1, z1, x0, y0, z1, x1, y0, z1, 0.94f, 0.95f, 0.98f)
+                // Helper to emit perimeter side face between adjacent tier heights
+                fun sideTopNeighborHeight(nx: Int, nz: Int): Float {
+                    if (!grid[nx][nz]) return y0
+                    return if (crownGrid[nx][nz]) CLOUD_CROWN_HEIGHT else CLOUD_HEIGHT
                 }
-                if (!grid[x][(z - 1 + CLOUD_GRID) % CLOUD_GRID]) {
-                    addQuad(x0, y1, z0, x1, y1, z0, x1, y0, z0, x0, y0, z0, 0.90f, 0.92f, 0.96f)
+
+                val hN = sideTopNeighborHeight(x, (z + 1) % CLOUD_GRID)
+                if (yTop > hN) {
+                    addQuad(x1, yTop, z1, x0, yTop, z1, x0, hN, z1, x1, hN, z1, 0.93f, 0.95f, 0.99f)
                 }
-                if (!grid[(x + 1) % CLOUD_GRID][z]) {
-                    addQuad(x1, y1, z1, x1, y1, z0, x1, y0, z0, x1, y0, z1, 0.88f, 0.90f, 0.95f)
+                val hS = sideTopNeighborHeight(x, (z - 1 + CLOUD_GRID) % CLOUD_GRID)
+                if (yTop > hS) {
+                    addQuad(x0, yTop, z0, x1, yTop, z0, x1, hS, z0, x0, hS, z0, 0.89f, 0.92f, 0.97f)
                 }
-                if (!grid[(x - 1 + CLOUD_GRID) % CLOUD_GRID][z]) {
-                    addQuad(x0, y1, z0, x0, y1, z1, x0, y0, z1, x0, y0, z0, 0.85f, 0.88f, 0.93f)
+                val hE = sideTopNeighborHeight((x + 1) % CLOUD_GRID, z)
+                if (yTop > hE) {
+                    addQuad(x1, yTop, z1, x1, yTop, z0, x1, hE, z0, x1, hE, z1, 0.91f, 0.94f, 0.98f)
+                }
+                val hW = sideTopNeighborHeight((x - 1 + CLOUD_GRID) % CLOUD_GRID, z)
+                if (yTop > hW) {
+                    addQuad(x0, yTop, z0, x0, yTop, z1, x0, hW, z1, x0, hW, z0, 0.84f, 0.88f, 0.94f)
                 }
             }
         }

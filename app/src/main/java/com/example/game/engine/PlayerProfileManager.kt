@@ -4,8 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileOutputStream
 
 data class PlayerProfile(
     val playerName: String,
@@ -13,14 +13,15 @@ data class PlayerProfile(
 )
 
 /**
- * Persists player display name (default "Player1") and custom Minecraft skin PNG
- * in app-private storage (requires zero storage permissions via Android Photo Picker).
+ * Persists player display name (default "Player1") and custom Minecraft skin
+ * encoded cleanly into a Base64 `.txt` file (`custom_player_skin.txt` & synced into
+ * `games/novacraft/skins/`) so textures never clutter the device photo gallery.
  */
 object PlayerProfileManager {
 
     private const val PREFS_NAME = "novacraft_profile"
     private const val KEY_PLAYER_NAME = "player_name"
-    private const val SKIN_FILE_NAME = "custom_player_skin.png"
+    private const val LEGACY_SKIN_PNG_FILE = "custom_player_skin.png"
     const val DEFAULT_PLAYER_NAME = "Player1"
     const val MAX_NAME_LENGTH = 16
 
@@ -33,14 +34,37 @@ object PlayerProfileManager {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val savedName = sanitizeName(prefs.getString(KEY_PLAYER_NAME, DEFAULT_PLAYER_NAME) ?: DEFAULT_PLAYER_NAME)
 
-        val skinFile = File(context.filesDir, SKIN_FILE_NAME)
+        val skinTxtFile = File(context.filesDir, NovaCraftStorage.INTERNAL_SKIN_TXT)
+        val legacyPngFile = File(context.filesDir, LEGACY_SKIN_PNG_FILE)
+
+        // One-time transparent migration from legacy `.png` into encoded `.txt`
+        if (!skinTxtFile.exists() && legacyPngFile.exists()) {
+            try {
+                val rawPng = legacyPngFile.readBytes()
+                val bmp = BitmapFactory.decodeByteArray(rawPng, 0, rawPng.size)
+                if (bmp != null) {
+                    val normalized = SteveSkin.normalizeSkinBitmap(bmp)
+                    if (bmp !== normalized) bmp.recycle()
+                    if (normalized != null) {
+                        saveBitmapAsTxt(skinTxtFile, normalized)
+                        normalized.recycle()
+                    }
+                }
+            } catch (_: Throwable) {
+            } finally {
+                legacyPngFile.delete()
+            }
+        } else if (legacyPngFile.exists()) {
+            legacyPngFile.delete()
+        }
+
         var hasCustom = false
-        if (skinFile.exists()) {
-            val bmp = BitmapFactory.decodeFile(skinFile.absolutePath)
+        if (skinTxtFile.exists()) {
+            val bmp = decodeSkinFile(skinTxtFile)
             if (bmp != null && SteveSkin.setCustomSkin(bmp)) {
                 hasCustom = true
             } else {
-                skinFile.delete()
+                skinTxtFile.delete()
                 SteveSkin.resetToDefault()
             }
         } else {
@@ -55,6 +79,7 @@ object PlayerProfileManager {
             .edit()
             .putString(KEY_PLAYER_NAME, clean)
             .apply()
+        NovaCraftStorage.syncProfileAndSkinToExternal(context)
         return clean
     }
 
@@ -74,11 +99,12 @@ object PlayerProfileManager {
                 )
             }
 
-            val outFile = File(context.filesDir, SKIN_FILE_NAME)
-            FileOutputStream(outFile).use { fos ->
-                normalized.compress(Bitmap.CompressFormat.PNG, 100, fos)
-            }
+            val outTxt = File(context.filesDir, NovaCraftStorage.INTERNAL_SKIN_TXT)
+            saveBitmapAsTxt(outTxt, normalized)
+            File(context.filesDir, LEGACY_SKIN_PNG_FILE).let { if (it.exists()) it.delete() }
+
             SteveSkin.setCustomSkin(normalized)
+            NovaCraftStorage.syncProfileAndSkinToExternal(context)
             Result.success(SteveSkin.getSkinBitmap())
         } catch (t: Throwable) {
             Result.failure(t)
@@ -86,10 +112,27 @@ object PlayerProfileManager {
     }
 
     fun resetSkin(context: Context) {
-        val skinFile = File(context.filesDir, SKIN_FILE_NAME)
-        if (skinFile.exists()) {
-            skinFile.delete()
-        }
+        val skinTxt = File(context.filesDir, NovaCraftStorage.INTERNAL_SKIN_TXT)
+        if (skinTxt.exists()) skinTxt.delete()
+        val legacyPng = File(context.filesDir, LEGACY_SKIN_PNG_FILE)
+        if (legacyPng.exists()) legacyPng.delete()
         SteveSkin.resetToDefault()
+        NovaCraftStorage.syncProfileAndSkinToExternal(context)
+    }
+
+    private fun saveBitmapAsTxt(targetTxt: File, bitmap: Bitmap) {
+        val baos = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, baos)
+        val encodedTxt = NovaCraftStorage.encodePngBytesToSkinText(baos.toByteArray())
+        targetTxt.writeText(encodedTxt)
+    }
+
+    private fun decodeSkinFile(txtFile: File): Bitmap? {
+        return try {
+            val bytes = NovaCraftStorage.decodeSkinTextToPngBytes(txtFile.readText()) ?: return null
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } catch (_: Throwable) {
+            null
+        }
     }
 }

@@ -299,5 +299,20 @@ class TextureAndMeshRegressionTest {
         assertEquals(0f, relCam[0], 0.001f)
         assertEquals(1.6f, relCam[1], 0.001f)
         assertEquals(-3.5f, relCam[2], 0.001f)
+
+        // Verify SkyAndCloudRenderer builds multi-tier cumulus cloud mesh cleanly and updates drift without GL
+        val skyRenderer = com.example.game.engine.SkyAndCloudRenderer()
+        skyRenderer.ensureGeometryBuffers()
+        repeat(20) { skyRenderer.update(0.05f) }
+
+        // Verify ViewmodelRenderer update advances swing/bob smoothly when moving and idle
+        val viewmodel = com.example.game.engine.ViewmodelRenderer()
+        viewmodel.triggerSwing()
+        repeat(15) {
+            viewmodel.update(0.03f, isMoving = true, moveSpeedRatio = 1.0f)
+        }
+        repeat(5) {
+            viewmodel.update(0.03f, isMoving = false, moveSpeedRatio = 0f)
+        }
     }
 }

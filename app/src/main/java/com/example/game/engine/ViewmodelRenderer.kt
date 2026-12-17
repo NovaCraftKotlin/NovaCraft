@@ -28,6 +28,7 @@ class ViewmodelRenderer {
     // Animation state
     private var walkBobTimer = 0f
     private var bobIntensity = 0f
+    private var idleTimer = 0f
     private var swingProgress = 1.0f // 1.0 = idle, 0.0..1.0 = swinging
     private val SWING_DURATION = 0.24f // seconds
     private var eatProgress = 1.0f // 1.0 = idle, 0.0..1.0 = eating crunch
@@ -47,12 +48,14 @@ class ViewmodelRenderer {
         eatProgress = 0.0f
     }
 
-    fun update(deltaSec: Float, isMoving: Boolean) {
+    fun update(deltaSec: Float, isMoving: Boolean, moveSpeedRatio: Float = 1.0f) {
+        idleTimer += deltaSec
         val targetIntensity = if (isMoving) 1.0f else 0.0f
-        bobIntensity += (targetIntensity - bobIntensity) * (deltaSec * 9.0f).coerceIn(0f, 1f)
+        bobIntensity += (targetIntensity - bobIntensity) * (deltaSec * 10.0f).coerceIn(0f, 1f)
 
         if (bobIntensity > 0.005f) {
-            walkBobTimer += deltaSec * 8.5f
+            val cadence = 9.4f * moveSpeedRatio.coerceIn(0.65f, 1.45f)
+            walkBobTimer += deltaSec * cadence
         }
 
         if (swingProgress < 1.0f) {
@@ -65,7 +68,7 @@ class ViewmodelRenderer {
 
     /**
      * Renders either Steve's first-person 3D POV hand (when empty-handed / AIR)
-     * or the compact 3D held block in the lower-right corner.
+     * or the compact 3D held block/tool in the lower-right corner.
      */
     fun render(
         shader: VoxelShader,
@@ -83,9 +86,14 @@ class ViewmodelRenderer {
         // 1. Clear depth buffer so viewmodel never clips into nearby terrain/walls
         GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
 
-        val bobX = sin(walkBobTimer) * 0.015f * bobIntensity
-        val bobY = -abs(cos(walkBobTimer)) * 0.014f * bobIntensity
-        val bobRoll = sin(walkBobTimer) * 1.4f * bobIntensity
+        val idleBreathY = sin(idleTimer * 1.85f) * 0.0045f * (1f - bobIntensity * 0.7f)
+        val idleSwayX = cos(idleTimer * 1.25f) * 0.0025f * (1f - bobIntensity * 0.7f)
+
+        val bobX = sin(walkBobTimer) * 0.044f * bobIntensity + idleSwayX
+        val bobY = -abs(cos(walkBobTimer)) * 0.038f * bobIntensity + idleBreathY
+        val bobZ = cos(walkBobTimer * 2.0f) * 0.013f * bobIntensity
+        val bobRoll = sin(walkBobTimer) * 4.2f * bobIntensity
+        val bobPitch = cos(walkBobTimer * 2.0f) * 2.6f * bobIntensity
 
         val isSwinging = swingProgress < 1.0f
         val sqrtSwing = if (isSwinging) sin(sqrt(swingProgress) * PI.toFloat()) else 0.0f
@@ -118,14 +126,14 @@ class ViewmodelRenderer {
             val swingTransY = if (isSwinging) sin(sqrt(swingProgress) * 2.0f * PI.toFloat()) * 0.06f else 0.0f
             val swingTransZ = -linSwing * 0.12f
 
-            val posX = 0.50f * aspectScale + bobX * 1.2f + swingTransX
-            val posY = -0.62f + bobY * 1.2f + swingTransY
-            val posZ = -0.71f + swingTransZ
+            val posX = 0.50f * aspectScale + bobX * 1.25f + swingTransX
+            val posY = -0.62f + bobY * 1.25f + swingTransY
+            val posZ = -0.71f + bobZ + swingTransZ
 
             Matrix.translateM(viewmodelModel, 0, posX, posY, posZ)
-            // Classic Minecraft first-person right arm angle: vertical left edge, diagonal ridge, crisp two-face peak
+            // Classic Minecraft first-person right arm angle + walking stride bob tilt
             Matrix.rotateM(viewmodelModel, 0, -24f + sqSwing * 28f, 0f, 1f, 0f)
-            Matrix.rotateM(viewmodelModel, 0, -56f - sqrtSwing * 42f, 1f, 0f, 0f)
+            Matrix.rotateM(viewmodelModel, 0, -56f + bobPitch - sqrtSwing * 42f, 1f, 0f, 0f)
             Matrix.rotateM(viewmodelModel, 0, bobRoll, 0f, 0f, 1f)
             Matrix.rotateM(viewmodelModel, 0, -44f, 0f, 1f, 0f)
 
@@ -150,7 +158,9 @@ class ViewmodelRenderer {
                 heldBlock = heldBlock,
                 bobX = bobX,
                 bobY = bobY,
+                bobZ = bobZ,
                 bobRoll = bobRoll,
+                bobPitch = bobPitch,
                 linSwing = linSwing,
                 sqrtSwing = sqrtSwing
             )
@@ -267,7 +277,9 @@ class ViewmodelRenderer {
         heldBlock: BlockType,
         bobX: Float,
         bobY: Float,
+        bobZ: Float,
         bobRoll: Float,
+        bobPitch: Float,
         linSwing: Float,
         sqrtSwing: Float
     ) {
@@ -286,43 +298,61 @@ class ViewmodelRenderer {
             !heldBlock.isFlatItemIcon -> {
                 val posX = 0.30f + bobX + swingTransX
                 val posY = -0.22f + bobY + swingTransY
-                val posZ = -0.52f + swingTransZ
+                val posZ = -0.52f + bobZ + swingTransZ
 
                 Matrix.translateM(viewmodelModel, 0, posX, posY, posZ)
-                Matrix.rotateM(viewmodelModel, 0, 22f + swingRotX, 1f, 0f, 0f)
+                Matrix.rotateM(viewmodelModel, 0, 22f + bobPitch * 0.6f + swingRotX, 1f, 0f, 0f)
                 Matrix.rotateM(viewmodelModel, 0, -42f + swingRotY, 0f, 1f, 0f)
                 Matrix.rotateM(viewmodelModel, 0, -4f + bobRoll + swingRotZ, 0f, 0f, 1f)
             }
-            heldBlock.isSword || heldBlock.isPickaxe -> {
-                val slashX = -sqrtSwing * 46f
-                val slashY = linSwing * 28f
-                val slashZ = sqrtSwing * 24f
-                val posX = 0.31f + bobX - sqrtSwing * 0.09f
-                val posY = -0.15f + bobY - linSwing * 0.07f
-                val posZ = -0.49f - linSwing * 0.06f
+            heldBlock.isPickaxe -> {
+                // Ergonomic forward-angled Minecraft pickaxe grip with brisk downward mining chop arc
+                val chopPitch = -sqrtSwing * 56f
+                val chopYaw = linSwing * 18f
+                val chopRoll = sqrtSwing * 12f
+                val posX = 0.33f + bobX * 1.15f - sqrtSwing * 0.12f
+                val posY = -0.17f + bobY * 1.15f - linSwing * 0.09f
+                val posZ = -0.47f + bobZ - sqrtSwing * 0.08f
 
                 Matrix.translateM(viewmodelModel, 0, posX, posY, posZ)
-                Matrix.rotateM(viewmodelModel, 0, -18f + slashX, 1f, 0f, 0f)
-                Matrix.rotateM(viewmodelModel, 0, -46f + slashY, 0f, 1f, 0f)
-                Matrix.rotateM(viewmodelModel, 0, 12f + bobRoll + slashZ, 0f, 0f, 1f)
+                Matrix.rotateM(viewmodelModel, 0, -10f + bobPitch * 0.8f + chopPitch, 1f, 0f, 0f)
+                Matrix.rotateM(viewmodelModel, 0, chopYaw, 0f, 1f, 0f)
+                Matrix.rotateM(viewmodelModel, 0, bobRoll * 0.85f + chopRoll, 0f, 0f, 1f)
+                Matrix.rotateM(viewmodelModel, 0, 114f, 0f, 1f, 0f)
+                Matrix.rotateM(viewmodelModel, 0, -10f, 0f, 0f, 1f)
+            }
+            heldBlock.isSword -> {
+                val slashX = -sqrtSwing * 48f
+                val slashY = linSwing * 24f
+                val slashZ = sqrtSwing * 22f
+                val posX = 0.31f + bobX * 1.1f - sqrtSwing * 0.10f
+                val posY = -0.16f + bobY * 1.1f - linSwing * 0.07f
+                val posZ = -0.48f + bobZ - linSwing * 0.06f
+
+                Matrix.translateM(viewmodelModel, 0, posX, posY, posZ)
+                Matrix.rotateM(viewmodelModel, 0, -14f + bobPitch * 0.8f + slashX, 1f, 0f, 0f)
+                Matrix.rotateM(viewmodelModel, 0, slashY, 0f, 1f, 0f)
+                Matrix.rotateM(viewmodelModel, 0, bobRoll * 0.85f + slashZ, 0f, 0f, 1f)
+                Matrix.rotateM(viewmodelModel, 0, 116f, 0f, 1f, 0f)
+                Matrix.rotateM(viewmodelModel, 0, 6f, 0f, 0f, 1f)
             }
             heldBlock.isFood -> {
                 val posX = 0.27f + bobX + swingTransX - eatEnv * 0.13f
                 val posY = -0.18f + bobY + swingTransY + eatEnv * 0.06f + eatCrunch * 0.025f
-                val posZ = -0.49f + swingTransZ + eatEnv * 0.06f
+                val posZ = -0.49f + bobZ + swingTransZ + eatEnv * 0.06f
 
                 Matrix.translateM(viewmodelModel, 0, posX, posY, posZ)
-                Matrix.rotateM(viewmodelModel, 0, 14f + swingRotX + eatCrunch * 8f, 1f, 0f, 0f)
+                Matrix.rotateM(viewmodelModel, 0, 14f + bobPitch * 0.6f + swingRotX + eatCrunch * 8f, 1f, 0f, 0f)
                 Matrix.rotateM(viewmodelModel, 0, -28f + swingRotY - eatEnv * 18f, 0f, 1f, 0f)
                 Matrix.rotateM(viewmodelModel, 0, -10f + bobRoll + swingRotZ, 0f, 0f, 1f)
             }
             else -> {
                 val posX = 0.28f + bobX + swingTransX
                 val posY = -0.19f + bobY + swingTransY
-                val posZ = -0.50f + swingTransZ
+                val posZ = -0.50f + bobZ + swingTransZ
 
                 Matrix.translateM(viewmodelModel, 0, posX, posY, posZ)
-                Matrix.rotateM(viewmodelModel, 0, 12f + swingRotX, 1f, 0f, 0f)
+                Matrix.rotateM(viewmodelModel, 0, 12f + bobPitch * 0.6f + swingRotX, 1f, 0f, 0f)
                 Matrix.rotateM(viewmodelModel, 0, -28f + swingRotY, 0f, 1f, 0f)
                 Matrix.rotateM(viewmodelModel, 0, -10f + bobRoll + swingRotZ, 0f, 0f, 1f)
             }
@@ -331,11 +361,15 @@ class ViewmodelRenderer {
 
     private fun buildHeldBlockMesh(block: BlockType): Pair<FloatBuffer, Int> {
         if (block.isFlatItemIcon) {
-            val isWeaponOrTool = block.isSword || block.isPickaxe
+            val extent = when {
+                block.isPickaxe -> 0.165f
+                block.isSword -> 0.155f
+                else -> 0.12f
+            }
             val mesh = ExtrudedItemMesh.getOrBuild(
                 tileIndex = block.sideTex,
-                halfExtent = if (isWeaponOrTool) 0.145f else 0.12f,
-                halfDepth = 0.013f
+                halfExtent = extent,
+                halfDepth = 0.014f
             )
             return mesh.buffer to mesh.vertexCount
         }

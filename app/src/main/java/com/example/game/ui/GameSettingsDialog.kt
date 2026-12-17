@@ -31,14 +31,18 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +53,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.game.engine.CameraPerspective
 import com.example.game.engine.GraphicsQuality
+import com.example.game.engine.NovaCraftStorage
+import com.example.game.engine.StorageSyncStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class SettingsCategory(val label: String, val icon: ImageVector) {
     TOUCH("Touch", Icons.Default.TouchApp),
@@ -362,6 +371,26 @@ fun GameSettingsDialog(
                                         }
 
                                         SettingsCategory.GAME -> {
+                                            val settingsContext = LocalContext.current
+                                            val settingsScope = rememberCoroutineScope()
+                                            var storageNonce by remember { mutableIntStateOf(0) }
+                                            var syncStatus by remember {
+                                                mutableStateOf<StorageSyncStatus?>(null)
+                                            }
+                                            LaunchedEffect(storageNonce) {
+                                                syncStatus = withContext(Dispatchers.IO) {
+                                                    NovaCraftStorage.getStatus(settingsContext)
+                                                }
+                                            }
+                                            val requestStorageAccess = rememberStoragePermissionRequester { granted ->
+                                                settingsScope.launch(Dispatchers.IO) {
+                                                    if (granted) {
+                                                        NovaCraftStorage.syncAllIfPermitted(settingsContext)
+                                                    }
+                                                    storageNonce++
+                                                }
+                                            }
+
                                             McSectionHeader(title = "World & Game")
 
                                             McToggleSetting(
@@ -371,6 +400,62 @@ fun GameSettingsDialog(
                                                 onCheckedChange = onAlwaysDayToggle,
                                                 testTag = "always_day_switch"
                                             )
+
+                                            // External games/novacraft Storage Panel
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(McColors.DarkInsetBg)
+                                                    .padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                val st = syncStatus
+                                                Text(
+                                                    text = "Storage (games/novacraft)",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color.White
+                                                )
+                                                val statusSummary = when {
+                                                    st == null -> "Checking storage status..."
+                                                    !st.hasPermission -> "File permission not granted (saving inside app storage)."
+                                                    st.novacraftFolderReady -> "Synced: games/novacraft (${st.syncedWorldCount} worlds, .txt skins active)"
+                                                    !st.gamesFolderExists -> "Permission granted, no 'games' folder found on storage yet."
+                                                    else -> "Ready to initialize games/novacraft."
+                                                }
+                                                Text(
+                                                    text = statusSummary,
+                                                    fontSize = 11.sp,
+                                                    color = if (st?.novacraftFolderReady == true) Color(0xFF7BE875) else McColors.TextMuted
+                                                )
+                                                if (st != null && !st.hasPermission) {
+                                                    MinecraftButton(
+                                                        text = "Grant File Permission",
+                                                        style = McButtonStyle.PRIMARY_GREEN,
+                                                        onClick = requestStorageAccess,
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .testTag("settings_grant_storage_button")
+                                                    )
+                                                } else if (st != null) {
+                                                    MinecraftButton(
+                                                        text = if (st.gamesFolderExists) "Sync games/novacraft Now" else "Create & Sync games/novacraft",
+                                                        style = McButtonStyle.DARK_STONE,
+                                                        onClick = {
+                                                            settingsScope.launch(Dispatchers.IO) {
+                                                                NovaCraftStorage.syncAllIfPermitted(
+                                                                    settingsContext,
+                                                                    createGamesIfMissing = !st.gamesFolderExists
+                                                                )
+                                                                storageNonce++
+                                                            }
+                                                        },
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .testTag("settings_sync_storage_button")
+                                                    )
+                                                }
+                                            }
 
                                             if (onRegenerateWorld != null) {
                                                 Column(
@@ -419,7 +504,7 @@ fun GameSettingsDialog(
                                                     color = McColors.TextMuted
                                                 )
                                                 Text(
-                                                    text = "NovaCraft v1.1.2",
+                                                    text = "NovaCraft v1.1.3",
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     fontFamily = FontFamily.Monospace,

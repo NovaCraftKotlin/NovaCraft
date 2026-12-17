@@ -416,4 +416,79 @@ class CraftingAndContainerTest {
         assertEquals(BlockType.COBBLESTONE, world.getBlock(2, y, 0))
         assertTrue(player.posX > 3.0f)
     }
+
+    @Test
+    fun redstone_signal_decays_at_15_blocks_and_repeater_boosts_back_to_15() {
+        val world = VoxelWorld(seed = 515L, worldType = "flat")
+        val y = 4 // Grass floor is at y=3
+        val lookUp = floatArrayOf(0f, 1f, 0f)
+        val player = Player(0f, 8f, 0f)
+
+        // Lever at x=0, Redstone dust at x=1..16 (all in same flat world span)
+        world.setBlock(0, y, 0, BlockType.LEVER)
+        world.redstoneEngine.onPlayerPlacedBlock(0, y, 0, BlockType.LEVER, 0, 1, 0, 0f, lookUp, world)
+        for (x in 1..16) {
+            world.setBlock(x, y, 0, BlockType.REDSTONE)
+            world.redstoneEngine.onPlayerPlacedBlock(x, y, 0, BlockType.REDSTONE, 0, 1, 0, 0f, lookUp, world)
+        }
+        world.redstoneEngine.onInteractBlock(0, y, 0, BlockType.AIR, world)
+
+        assertEquals(15, world.redstoneEngine.getRedstonePowerLevel(1, y, 0))
+        assertEquals(1, world.redstoneEngine.getRedstonePowerLevel(15, y, 0))
+        assertEquals(0, world.redstoneEngine.getRedstonePowerLevel(16, y, 0))
+
+        // Replace x=16 with a Repeater facing EAST (+X, playerYaw = -90f), continue wire at x=17 and Lamp at x=18
+        world.setBlock(16, y, 0, BlockType.REPEATER)
+        world.redstoneEngine.onPlayerPlacedBlock(16, y, 0, BlockType.REPEATER, 0, 1, 0, -90f, floatArrayOf(1f, 0f, 0f), world)
+        world.setBlock(17, y, 0, BlockType.REDSTONE)
+        world.redstoneEngine.onPlayerPlacedBlock(17, y, 0, BlockType.REDSTONE, 0, 1, 0, 0f, lookUp, world)
+        world.setBlock(18, y, 0, BlockType.REDSTONE_LAMP)
+        world.redstoneEngine.onPlayerPlacedBlock(18, y, 0, BlockType.REDSTONE_LAMP, 0, 1, 0, 0f, lookUp, world)
+
+        repeat(4) {
+            world.redstoneEngine.tick(0.05f, world, player, MobManager(), ParticleSystem())
+        }
+
+        assertEquals(15, world.redstoneEngine.getRedstonePowerLevel(17, y, 0))
+        assertEquals(BlockType.REDSTONE_LAMP_ON, world.getBlock(18, y, 0))
+    }
+
+    @Test
+    fun redstone_and_repeater_emit_flat_2d_ground_meshes() {
+        val world = VoxelWorld(seed = 333L, worldType = "flat")
+        val y = 4 // Grass top face sits at world y = 4.0f
+        val lookUp = floatArrayOf(0f, 1f, 0f)
+
+        world.setBlock(2, y, 2, BlockType.REDSTONE)
+        world.redstoneEngine.onPlayerPlacedBlock(2, y, 2, BlockType.REDSTONE, 0, 1, 0, 0f, lookUp, world)
+        world.setBlock(3, y, 2, BlockType.REDSTONE)
+        world.redstoneEngine.onPlayerPlacedBlock(3, y, 2, BlockType.REDSTONE, 0, 1, 0, 0f, lookUp, world)
+        world.setBlock(4, y, 2, BlockType.REPEATER)
+        world.redstoneEngine.onPlayerPlacedBlock(4, y, 2, BlockType.REPEATER, 0, 1, 0, -90f, floatArrayOf(1f, 0f, 0f), world)
+
+        val chunk = world.getChunk(0, 0)!!
+        chunk.buildMesh(world)
+        val buf = chunk.opaqueBuffer!!
+        val floats = FloatArray(chunk.opaqueVertexCount * com.example.game.engine.Chunk.FLOATS_PER_VERTEX)
+        buf.position(0)
+        buf.get(floats)
+
+        var flatVertsFound = 0
+        var maxElevatedY = 4.0f
+        for (v in 0 until chunk.opaqueVertexCount) {
+            val base = v * com.example.game.engine.Chunk.FLOATS_PER_VERTEX
+            val vy = floats[base + 1]
+            val vu = floats[base + 6]
+            val vv = floats[base + 7]
+            assertTrue("u must be in [0,1]", vu in 0f..1f)
+            assertTrue("v must be in [0,1]", vv in 0f..1f)
+            if (vy > 4.0005f) {
+                flatVertsFound++
+                if (vy > maxElevatedY) maxElevatedY = vy
+            }
+        }
+
+        assertTrue("Expected flat 2D redstone & repeater vertices above ground", flatVertsFound >= 18)
+        assertTrue("2D redstone & repeater geometry must stay flat on the ground (maxY=$maxElevatedY)", maxElevatedY <= 4.03f)
+    }
 }

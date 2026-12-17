@@ -58,7 +58,15 @@ class VoxelWorld(
     val containers = BlockContainerManager()
 
     @Volatile
-    var lightingDirty = true
+    var skyLightingDirty = true
+    @Volatile
+    var blockLightingDirty = true
+    var lightingDirty: Boolean
+        get() = skyLightingDirty || blockLightingDirty
+        set(value) {
+            skyLightingDirty = value
+            blockLightingDirty = value
+        }
     @Volatile
     var worldEpoch: Int = 0
     private val lightingLock = Any()
@@ -140,25 +148,59 @@ class VoxelWorld(
         }
     }
 
+    fun markBlockLightingDirty() {
+        blockLightingDirty = true
+    }
+
     fun markLightingDirtyAt(@Suppress("UNUSED_PARAMETER") x: Int, @Suppress("UNUSED_PARAMETER") z: Int) {
         lightingDirty = true
     }
 
     fun ensureLightingReady() {
-        if (!lightingDirty) return
+        if (!skyLightingDirty && !blockLightingDirty) return
         recomputeLighting()
+    }
+
+    private fun opacityOfBlock(b: BlockType): Int {
+        if (b == BlockType.AIR) return 1
+        if (!b.isTransparent) return 15
+        return when (b) {
+            BlockType.WATER,
+            BlockType.OAK_LEAVES,
+            BlockType.BIRCH_LEAVES,
+            BlockType.SPRUCE_LEAVES,
+            BlockType.DARK_OAK_LEAVES -> 2
+            else -> 1
+        }
+    }
+
+    private fun mayEmitLight(b: BlockType): Boolean {
+        return when (b) {
+            BlockType.GLOWSTONE,
+            BlockType.REDSTONE_LAMP_ON,
+            BlockType.TORCH,
+            BlockType.FURNACE_LIT,
+            BlockType.REDSTONE_TORCH,
+            BlockType.REPEATER,
+            BlockType.REDSTONE_BLOCK -> true
+            else -> false
+        }
     }
 
     /**
      * Computes dual-channel Minecraft-style voxel lighting across all loaded chunks:
      * - SkyLight (0..15): streams vertically downward from open sky, attenuates through leaves/water/glass,
-     *   and floods horizontally into overhangs & cave mouths.
-     * - BlockLight (0..15): floods outward via fast primitive IntArray BFS from all emissive blocks
-     *   (Glowstone, Torches, Redstone Lamps, Lit Furnaces, Redstone Torches, Powered Repeaters/Dust).
+     *   and floods horizontally into overhangs & cave mouths (skipped when only emissive BlockLight changed).
+     * - BlockLight (0..15): floods outward via fast primitive IntArray BFS from emissive blocks.
      */
     fun recomputeLighting() {
         synchronized(lightingLock) {
-            lightingDirty = false
+            val runSky = skyLightingDirty
+            val runBlock = blockLightingDirty
+            if (!runSky && !runBlock) return
+            skyLightingDirty = false
+            blockLightingDirty = false
+
             val spanChunks = WORLD_RADIUS * 2 + 1
             val sizeXZ = spanChunks * Chunk.SIZE_X // 80
             val minW = -WORLD_RADIUS * Chunk.SIZE_X  // -32
@@ -168,9 +210,9 @@ class VoxelWorld(
 
             val blockIds = lightBlockIds?.takeIf { it.size == totalCells }
                 ?: ByteArray(totalCells).also { lightBlockIds = it }
-            val skyOut = lightSkyOut?.takeIf { it.size == totalCells }?.also { it.fill(0) }
+            val skyOut = lightSkyOut?.takeIf { it.size == totalCells }?.also { if (runSky) it.fill(0) }
                 ?: ByteArray(totalCells).also { lightSkyOut = it }
-            val blkOut = lightBlkOut?.takeIf { it.size == totalCells }?.also { it.fill(0) }
+            val blkOut = lightBlkOut?.takeIf { it.size == totalCells }?.also { if (runBlock) it.fill(0) }
                 ?: ByteArray(totalCells).also { lightBlkOut = it }
 
             fun idx(wx: Int, wy: Int, wz: Int): Int {
@@ -179,7 +221,7 @@ class VoxelWorld(
                 return (wy * sizeXZ + gz) * sizeXZ + gx
             }
 
-            // 1. Copy block IDs into flat grid for lock-free fast traversal
+            // 1. Copy block IDs into flat grid via row arraycopy
             for (cz in -WORLD_RADIUS..WORLD_RADIUS) {
                 for (cx in -WORLD_RADIUS..WORLD_RADIUS) {
                     val chunk = getChunk(cx, cz) ?: continue
@@ -188,9 +230,8 @@ class VoxelWorld(
                     for (y in 0 until sizeY) {
                         for (lz in 0 until Chunk.SIZE_Z) {
                             val rowBase = idx(baseX, y, baseZ + lz)
-                            for (lx in 0 until Chunk.SIZE_X) {
-                                blockIds[rowBase + lx] = chunk.getBlock(lx, y, lz).id
-                            }
+                            val chunkRowBase = (y * Chunk.SIZE_Z + lz) * Chunk.SIZE_X
+                            System.arraycopy(chunk.blocks, chunkRowBase, blockIds, rowBase, Chunk.SIZE_X)
                         }
                     }
                 }
@@ -213,115 +254,137 @@ class VoxelWorld(
             var head = 0
             var tail = 0
 
-            // 2. Column downward sunlight pass
-            for (gz in 0 until sizeXZ) {
-                for (gx in 0 until sizeXZ) {
-                    var light = 15
-                    for (y in sizeY - 1 downTo 0) {
-                        val cellIdx = (y * sizeXZ + gz) * sizeXZ + gx
-                        val op = opacityOf(blockIds[cellIdx])
-                        if (op >= 15) {
-                            light = 0
-                            skyOut[cellIdx] = 0
-                        } else {
-                            if (op > 1) {
-                                light = (light - (op - 1)).coerceAtLeast(0)
+            // 2. Column downward sunlight + 3. SkyLight BFS (only when opaque/attenuating geometry changed)
+            if (runSky) {
+                head = 0
+                tail = 0
+                for (gz in 0 until sizeXZ) {
+                    for (gx in 0 until sizeXZ) {
+                        var light = 15
+                        for (y in sizeY - 1 downTo 0) {
+                            val cellIdx = (y * sizeXZ + gz) * sizeXZ + gx
+                            val op = opacityOf(blockIds[cellIdx])
+                            if (op >= 15) {
+                                light = 0
+                                skyOut[cellIdx] = 0
+                            } else {
+                                if (op > 1) {
+                                    light = (light - (op - 1)).coerceAtLeast(0)
+                                }
+                                skyOut[cellIdx] = light.toByte()
+                                if (light > 1) {
+                                    queue[tail++] = cellIdx
+                                }
                             }
-                            skyOut[cellIdx] = light.toByte()
-                            if (light > 1) {
+                        }
+                    }
+                }
+
+                while (head < tail) {
+                    val cur = queue[head++]
+                    val curLight = skyOut[cur].toInt() and 0xFF
+                    if (curLight <= 1) continue
+
+                    val y = cur / (sizeXZ * sizeXZ)
+                    val rem = cur % (sizeXZ * sizeXZ)
+                    val gz = rem / sizeXZ
+                    val gx = rem % sizeXZ
+
+                    fun tryPushSky(nx: Int, ny: Int, nz: Int, extraDrop: Int) {
+                        if (nx !in 0 until sizeXZ || nz !in 0 until sizeXZ || ny !in 0 until sizeY) return
+                        val nIdx = (ny * sizeXZ + nz) * sizeXZ + nx
+                        val op = opacityOf(blockIds[nIdx])
+                        if (op >= 15) return
+                        val target = curLight - maxOf(op, extraDrop)
+                        if (target > (skyOut[nIdx].toInt() and 0xFF)) {
+                            skyOut[nIdx] = target.toByte()
+                            if (target > 1 && tail < queue.size) {
+                                queue[tail++] = nIdx
+                            }
+                        }
+                    }
+
+                    tryPushSky(gx + 1, y, gz, 1)
+                    tryPushSky(gx - 1, y, gz, 1)
+                    tryPushSky(gx, y, gz + 1, 1)
+                    tryPushSky(gx, y, gz - 1, 1)
+                    tryPushSky(gx, y + 1, gz, 1)
+                    tryPushSky(gx, y - 1, gz, 1)
+                }
+            }
+
+            // 4. Seed emissive sources & 5. BlockLight BFS
+            if (runBlock) {
+                head = 0
+                tail = 0
+                val idGlowstone = BlockType.GLOWSTONE.id
+                val idLampOn = BlockType.REDSTONE_LAMP_ON.id
+                val idTorch = BlockType.TORCH.id
+                val idFurnaceLit = BlockType.FURNACE_LIT.id
+                val idRsTorch = BlockType.REDSTONE_TORCH.id
+                val idRepeater = BlockType.REPEATER.id
+                val idRedstone = BlockType.REDSTONE.id
+                val idRsBlock = BlockType.REDSTONE_BLOCK.id
+
+                for (y in 0 until sizeY) {
+                    val yBase = y * sizeXZ * sizeXZ
+                    for (gz in 0 until sizeXZ) {
+                        val wz = minW + gz
+                        val rowBase = yBase + gz * sizeXZ
+                        for (gx in 0 until sizeXZ) {
+                            val id = blockIds[rowBase + gx]
+                            if (id != idGlowstone && id != idLampOn && id != idTorch &&
+                                id != idFurnaceLit && id != idRsTorch && id != idRepeater &&
+                                id != idRedstone && id != idRsBlock
+                            ) {
+                                continue
+                            }
+                            val wx = minW + gx
+                            val b = BlockType.fromId(id)
+                            val emit = getBlockEmission(wx, y, wz, b)
+                            if (emit > 0) {
+                                val cellIdx = rowBase + gx
+                                blkOut[cellIdx] = emit.toByte()
                                 queue[tail++] = cellIdx
                             }
                         }
                     }
                 }
-            }
 
-            // 3. SkyLight 6-neighbor BFS flood into caves & under trees
-            while (head < tail) {
-                val cur = queue[head++]
-                val curLight = skyOut[cur].toInt() and 0xFF
-                if (curLight <= 1) continue
+                while (head < tail) {
+                    val cur = queue[head++]
+                    val curLight = blkOut[cur].toInt() and 0xFF
+                    if (curLight <= 1) continue
 
-                val y = cur / (sizeXZ * sizeXZ)
-                val rem = cur % (sizeXZ * sizeXZ)
-                val gz = rem / sizeXZ
-                val gx = rem % sizeXZ
+                    val y = cur / (sizeXZ * sizeXZ)
+                    val rem = cur % (sizeXZ * sizeXZ)
+                    val gz = rem / sizeXZ
+                    val gx = rem % sizeXZ
 
-                fun tryPushSky(nx: Int, ny: Int, nz: Int, extraDrop: Int) {
-                    if (nx !in 0 until sizeXZ || nz !in 0 until sizeXZ || ny !in 0 until sizeY) return
-                    val nIdx = (ny * sizeXZ + nz) * sizeXZ + nx
-                    val op = opacityOf(blockIds[nIdx])
-                    if (op >= 15) return
-                    val target = curLight - maxOf(op, extraDrop)
-                    if (target > (skyOut[nIdx].toInt() and 0xFF)) {
-                        skyOut[nIdx] = target.toByte()
-                        if (target > 1 && tail < queue.size) {
-                            queue[tail++] = nIdx
+                    fun tryPushBlock(nx: Int, ny: Int, nz: Int) {
+                        if (nx !in 0 until sizeXZ || nz !in 0 until sizeXZ || ny !in 0 until sizeY) return
+                        val nIdx = (ny * sizeXZ + nz) * sizeXZ + nx
+                        val op = opacityOf(blockIds[nIdx])
+                        if (op >= 15) return
+                        val target = curLight - op
+                        if (target > (blkOut[nIdx].toInt() and 0xFF)) {
+                            blkOut[nIdx] = target.toByte()
+                            if (target > 1 && tail < queue.size) {
+                                queue[tail++] = nIdx
+                            }
                         }
                     }
-                }
 
-                tryPushSky(gx + 1, y, gz, 1)
-                tryPushSky(gx - 1, y, gz, 1)
-                tryPushSky(gx, y, gz + 1, 1)
-                tryPushSky(gx, y, gz - 1, 1)
-                tryPushSky(gx, y + 1, gz, 1)
-                tryPushSky(gx, y - 1, gz, 1)
-            }
-
-            // 4. Seed emissive sources for BlockLight BFS
-            head = 0
-            tail = 0
-            for (gz in 0 until sizeXZ) {
-                val wz = minW + gz
-                for (gx in 0 until sizeXZ) {
-                    val wx = minW + gx
-                    for (y in 0 until sizeY) {
-                        val cellIdx = (y * sizeXZ + gz) * sizeXZ + gx
-                        val b = BlockType.fromId(blockIds[cellIdx])
-                        val emit = if (b != BlockType.AIR) getBlockEmission(wx, y, wz, b) else 0
-                        if (emit > 0) {
-                            blkOut[cellIdx] = emit.toByte()
-                            queue[tail++] = cellIdx
-                        }
-                    }
+                    tryPushBlock(gx + 1, y, gz)
+                    tryPushBlock(gx - 1, y, gz)
+                    tryPushBlock(gx, y, gz + 1)
+                    tryPushBlock(gx, y, gz - 1)
+                    tryPushBlock(gx, y + 1, gz)
+                    tryPushBlock(gx, y - 1, gz)
                 }
             }
 
-            // 5. BlockLight 6-neighbor BFS
-            while (head < tail) {
-                val cur = queue[head++]
-                val curLight = blkOut[cur].toInt() and 0xFF
-                if (curLight <= 1) continue
-
-                val y = cur / (sizeXZ * sizeXZ)
-                val rem = cur % (sizeXZ * sizeXZ)
-                val gz = rem / sizeXZ
-                val gx = rem % sizeXZ
-
-                fun tryPushBlock(nx: Int, ny: Int, nz: Int) {
-                    if (nx !in 0 until sizeXZ || nz !in 0 until sizeXZ || ny !in 0 until sizeY) return
-                    val nIdx = (ny * sizeXZ + nz) * sizeXZ + nx
-                    val op = opacityOf(blockIds[nIdx])
-                    if (op >= 15) return
-                    val target = curLight - op
-                    if (target > (blkOut[nIdx].toInt() and 0xFF)) {
-                        blkOut[nIdx] = target.toByte()
-                        if (target > 1 && tail < queue.size) {
-                            queue[tail++] = nIdx
-                        }
-                    }
-                }
-
-                tryPushBlock(gx + 1, y, gz)
-                tryPushBlock(gx - 1, y, gz)
-                tryPushBlock(gx, y, gz + 1)
-                tryPushBlock(gx, y, gz - 1)
-                tryPushBlock(gx, y + 1, gz)
-                tryPushBlock(gx, y - 1, gz)
-            }
-
-            // 6. Write back light values & flag chunks whose light changed as dirty
+            // 6. Write back updated light channels & flag chunks whose light changed as dirty
             for (cz in -WORLD_RADIUS..WORLD_RADIUS) {
                 for (cx in -WORLD_RADIUS..WORLD_RADIUS) {
                     val chunk = getChunk(cx, cz) ?: continue
@@ -334,13 +397,20 @@ class VoxelWorld(
                             val rowBase = idx(baseX, y, baseZ + lz)
                             for (lx in 0 until Chunk.SIZE_X) {
                                 val cellIdx = rowBase + lx
-                                val newSky = skyOut[cellIdx]
-                                val newBlk = blkOut[cellIdx]
                                 val cIdx = chunk.getIndex(lx, y, lz)
-                                if (chunk.skyLight[cIdx] != newSky || chunk.blockLight[cIdx] != newBlk) {
-                                    chunk.skyLight[cIdx] = newSky
-                                    chunk.blockLight[cIdx] = newBlk
-                                    chunkLightChanged = true
+                                if (runSky) {
+                                    val newSky = skyOut[cellIdx]
+                                    if (chunk.skyLight[cIdx] != newSky) {
+                                        chunk.skyLight[cIdx] = newSky
+                                        chunkLightChanged = true
+                                    }
+                                }
+                                if (runBlock) {
+                                    val newBlk = blkOut[cellIdx]
+                                    if (chunk.blockLight[cIdx] != newBlk) {
+                                        chunk.blockLight[cIdx] = newBlk
+                                        chunkLightChanged = true
+                                    }
                                 }
                             }
                         }
@@ -382,7 +452,14 @@ class VoxelWorld(
         chunk.setBlock(lx, y, lz, type)
         // Record modification delta for auto-save persistence
         blockDeltas["$x,$y,$z"] = type.id
-        lightingDirty = true
+        val oldOp = opacityOfBlock(oldBlock)
+        val newOp = opacityOfBlock(type)
+        if (oldOp != newOp) {
+            skyLightingDirty = true
+            blockLightingDirty = true
+        } else if (mayEmitLight(oldBlock) || mayEmitLight(type)) {
+            blockLightingDirty = true
+        }
 
         // Mark neighbor chunks dirty if modified on chunk boundaries
         if (lx == 0) getChunk(cx - 1, cz)?.isDirty = true
@@ -825,27 +902,18 @@ class VoxelWorld(
                 val cE = connectsDir(1, 0)
                 val cW = connectsDir(-1, 0)
                 val isolated = !cN && !cS && !cE && !cW
-                val topY = 0.075f
+                val topY = 0.055f
                 val boxes = ArrayList<AabbBox>(5)
-                boxes.add(AabbBox(0.32f, 0f, 0.32f, 0.68f, topY, 0.68f))
-                if (cN || isolated) boxes.add(AabbBox(0.38f, 0f, 0.64f, 0.62f, topY, if (cN) 1.0f else 0.80f))
-                if (cS || isolated) boxes.add(AabbBox(0.38f, 0f, if (cS) 0f else 0.20f, 0.62f, topY, 0.36f))
-                if (cE || isolated) boxes.add(AabbBox(0.64f, 0f, 0.38f, if (cE) 1.0f else 0.80f, topY, 0.62f))
-                if (cW || isolated) boxes.add(AabbBox(if (cW) 0f else 0.20f, 0f, 0.38f, 0.36f, topY, 0.62f))
+                boxes.add(AabbBox(0.25f, 0f, 0.25f, 0.75f, topY, 0.75f))
+                if (cN || isolated) boxes.add(AabbBox(0.25f, 0f, 0.75f, 0.75f, topY, if (cN) 1.0f else 0.80f))
+                if (cS || isolated) boxes.add(AabbBox(0.25f, 0f, if (cS) 0f else 0.20f, 0.75f, topY, 0.25f))
+                if (cE || isolated) boxes.add(AabbBox(0.75f, 0f, 0.25f, if (cE) 1.0f else 0.80f, topY, 0.75f))
+                if (cW || isolated) boxes.add(AabbBox(if (cW) 0f else 0.20f, 0f, 0.25f, 0.25f, topY, 0.75f))
                 boxes
             }
 
             BlockType.REPEATER -> {
-                val state = redstoneEngine.getRepeaterState(x, y, z) ?: RepeaterState()
-                val backOffset = 0.08f - (state.delayTicks - 1) * 0.14f
-                val boxes = ArrayList<AabbBox>(3)
-                boxes.add(AabbBox(0f, 0f, 0f, 1f, 0.16f, 1f))
-                for (fwdDist in floatArrayOf(0.34f, backOffset)) {
-                    val cx = 0.5f + state.facing.dx * fwdDist
-                    val cz = 0.5f + state.facing.dz * fwdDist
-                    boxes.add(AabbBox(cx - 0.09f, 0.14f, cz - 0.09f, cx + 0.09f, 0.36f, cz + 0.09f))
-                }
-                boxes
+                listOf(AabbBox(0.03f, 0f, 0.03f, 0.97f, 0.065f, 0.97f))
             }
 
             BlockType.PRESSURE_PLATE -> {

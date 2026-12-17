@@ -544,14 +544,11 @@ class Chunk(val chunkX: Int, val chunkZ: Int) {
     ) {
         val power = world.redstoneEngine.getRedstonePowerLevel(x, y, z)
         val lit = power > 0
-        val uv = TextureAtlas.getTileUV(
-            if (lit) TextureAtlas.TILE_REDSTONE_WIRE_ON else TextureAtlas.TILE_REDSTONE_WIRE_OFF
-        )
+        val tile = if (lit) TextureAtlas.TILE_REDSTONE_WIRE_ON else TextureAtlas.TILE_REDSTONE_WIRE_OFF
         val powerRatio = (power / 15.0f).coerceIn(0f, 1f)
-        val ao = if (lit) 0.62f + powerRatio * 0.68f else 0.78f
-        val effectiveBlk = if (lit) maxOf(blkL, 0.28f + powerRatio * 0.44f) else blkL
-        val y0 = wy + 0.004f
-        val y1 = wy + 0.042f
+        val ao = if (lit) 0.48f + powerRatio * 0.82f else 0.72f
+        val effectiveBlk = if (lit) maxOf(blkL, 0.22f + powerRatio * 0.62f) else blkL
+        val yGround = wy + 0.014f
 
         fun climbsUp(dx: Int, dz: Int): Boolean {
             return !world.getBlock(x, y + 1, z).isSolid &&
@@ -571,34 +568,118 @@ class Chunk(val chunkX: Int, val chunkZ: Int) {
         val cWest = connectsDir(-1, 0)
         val isolated = !cNorth && !cSouth && !cEast && !cWest
 
-        addBox(list, wx + 0.35f, y0, wz + 0.35f, wx + 0.65f, y1, wz + 0.65f, uv, uv, uv, uv, uv, uv, ao, skyL, effectiveBlk)
+        val centerUV = TextureAtlas.getTileSubUV(tile, 4, 4, 8, 8)
+        val northUV = TextureAtlas.getTileSubUV(tile, 4, 12, 8, 4)
+        val southUV = TextureAtlas.getTileSubUV(tile, 4, 0, 8, 4)
+        val eastUV = TextureAtlas.getTileSubUV(tile, 12, 4, 4, 8)
+        val westUV = TextureAtlas.getTileSubUV(tile, 0, 4, 4, 8)
+        val climbUV = TextureAtlas.getTileSubUV(tile, 4, 0, 8, 16)
 
-        if (cNorth || isolated) {
-            val zEnd = if (cNorth) wz + 1.0f else wz + 0.78f
-            addBox(list, wx + 0.415f, y0, wz + 0.65f, wx + 0.585f, y1, zEnd, uv, uv, uv, uv, uv, uv, ao, skyL, effectiveBlk)
+        if (isolated) {
+            val dotUV = TextureAtlas.getTileSubUV(tile, 3, 3, 10, 10)
+            addQuad(
+                list,
+                wx + 0.20f, yGround, wz + 0.20f,
+                wx + 0.80f, yGround, wz + 0.20f,
+                wx + 0.80f, yGround, wz + 0.80f,
+                wx + 0.20f, yGround, wz + 0.80f,
+                0f, 1f, 0f, dotUV, ao, skyL, effectiveBlk
+            )
+            return
+        }
+
+        // Flat 2D ground center dust node
+        addQuad(
+            list,
+            wx + 0.25f, yGround, wz + 0.25f,
+            wx + 0.75f, yGround, wz + 0.25f,
+            wx + 0.75f, yGround, wz + 0.75f,
+            wx + 0.25f, yGround, wz + 0.75f,
+            0f, 1f, 0f, centerUV, ao, skyL, effectiveBlk
+        )
+
+        if (cNorth) {
+            addQuad(
+                list,
+                wx + 0.25f, yGround, wz + 0.75f,
+                wx + 0.75f, yGround, wz + 0.75f,
+                wx + 0.75f, yGround, wz + 1.0f,
+                wx + 0.25f, yGround, wz + 1.0f,
+                0f, 1f, 0f, northUV, ao, skyL, effectiveBlk
+            )
             if (climbsUp(0, 1)) {
-                addBox(list, wx + 0.415f, y1, wz + 0.972f, wx + 0.585f, wy + 1.005f, wz + 0.998f, uv, uv, uv, uv, uv, uv, ao, skyL, effectiveBlk)
+                val zWall = wz + 0.985f
+                addQuad(
+                    list,
+                    wx + 0.25f, wy + 1.004f, zWall,
+                    wx + 0.75f, wy + 1.004f, zWall,
+                    wx + 0.75f, yGround, zWall,
+                    wx + 0.25f, yGround, zWall,
+                    0f, 0f, -1f, climbUV, ao, skyL, effectiveBlk
+                )
             }
         }
-        if (cSouth || isolated) {
-            val zStart = if (cSouth) wz else wz + 0.22f
-            addBox(list, wx + 0.415f, y0, zStart, wx + 0.585f, y1, wz + 0.35f, uv, uv, uv, uv, uv, uv, ao, skyL, effectiveBlk)
+        if (cSouth) {
+            addQuad(
+                list,
+                wx + 0.25f, yGround, wz,
+                wx + 0.75f, yGround, wz,
+                wx + 0.75f, yGround, wz + 0.25f,
+                wx + 0.25f, yGround, wz + 0.25f,
+                0f, 1f, 0f, southUV, ao, skyL, effectiveBlk
+            )
             if (climbsUp(0, -1)) {
-                addBox(list, wx + 0.415f, y1, wz + 0.002f, wx + 0.585f, wy + 1.005f, wz + 0.028f, uv, uv, uv, uv, uv, uv, ao, skyL, effectiveBlk)
+                val zWall = wz + 0.015f
+                addQuad(
+                    list,
+                    wx + 0.75f, wy + 1.004f, zWall,
+                    wx + 0.25f, wy + 1.004f, zWall,
+                    wx + 0.25f, yGround, zWall,
+                    wx + 0.75f, yGround, zWall,
+                    0f, 0f, 1f, climbUV, ao, skyL, effectiveBlk
+                )
             }
         }
-        if (cEast || isolated) {
-            val xEnd = if (cEast) wx + 1.0f else wx + 0.78f
-            addBox(list, wx + 0.65f, y0, wz + 0.415f, xEnd, y1, wz + 0.585f, uv, uv, uv, uv, uv, uv, ao, skyL, effectiveBlk)
+        if (cEast) {
+            addQuad(
+                list,
+                wx + 0.75f, yGround, wz + 0.25f,
+                wx + 1.0f, yGround, wz + 0.25f,
+                wx + 1.0f, yGround, wz + 0.75f,
+                wx + 0.75f, yGround, wz + 0.75f,
+                0f, 1f, 0f, eastUV, ao, skyL, effectiveBlk
+            )
             if (climbsUp(1, 0)) {
-                addBox(list, wx + 0.972f, y1, wz + 0.415f, wx + 0.998f, wy + 1.005f, wz + 0.585f, uv, uv, uv, uv, uv, uv, ao, skyL, effectiveBlk)
+                val xWall = wx + 0.985f
+                addQuad(
+                    list,
+                    xWall, wy + 1.004f, wz + 0.25f,
+                    xWall, wy + 1.004f, wz + 0.75f,
+                    xWall, yGround, wz + 0.75f,
+                    xWall, yGround, wz + 0.25f,
+                    -1f, 0f, 0f, climbUV, ao, skyL, effectiveBlk
+                )
             }
         }
-        if (cWest || isolated) {
-            val xStart = if (cWest) wx else wx + 0.22f
-            addBox(list, xStart, y0, wz + 0.415f, wx + 0.35f, y1, wz + 0.585f, uv, uv, uv, uv, uv, uv, ao, skyL, effectiveBlk)
+        if (cWest) {
+            addQuad(
+                list,
+                wx, yGround, wz + 0.25f,
+                wx + 0.25f, yGround, wz + 0.25f,
+                wx + 0.25f, yGround, wz + 0.75f,
+                wx, yGround, wz + 0.75f,
+                0f, 1f, 0f, westUV, ao, skyL, effectiveBlk
+            )
             if (climbsUp(-1, 0)) {
-                addBox(list, wx + 0.002f, y1, wz + 0.415f, wx + 0.028f, wy + 1.005f, wz + 0.585f, uv, uv, uv, uv, uv, uv, ao, skyL, effectiveBlk)
+                val xWall = wx + 0.015f
+                addQuad(
+                    list,
+                    xWall, wy + 1.004f, wz + 0.75f,
+                    xWall, wy + 1.004f, wz + 0.25f,
+                    xWall, yGround, wz + 0.25f,
+                    xWall, yGround, wz + 0.75f,
+                    1f, 0f, 0f, climbUV, ao, skyL, effectiveBlk
+                )
             }
         }
     }
@@ -614,52 +695,69 @@ class Chunk(val chunkX: Int, val chunkZ: Int) {
         val topUV = TextureAtlas.getTileUV(
             if (state.isPowered) TextureAtlas.TILE_REPEATER_TOP_ON else TextureAtlas.TILE_REPEATER_TOP_OFF
         )
-        val sideUV = TextureAtlas.getTileSubUV(TextureAtlas.TILE_REPEATER_SIDE, 0, 0, 16, 4)
-        val botUV = TextureAtlas.getTileUV(TextureAtlas.TILE_REPEATER_SIDE)
         val torchTile = if (state.isPowered) TextureAtlas.TILE_TORCH_REDSTONE_ON else TextureAtlas.TILE_TORCH_REDSTONE_OFF
-        val torchSideUV = TextureAtlas.getTileSubUV(torchTile, 6, 1, 4, 7)
-        val torchCapUV = TextureAtlas.getTileSubUV(torchTile, 6, 1, 4, 2)
+        val nodeCapUV = TextureAtlas.getTileSubUV(torchTile, 6, 0, 4, 4)
 
-        val h = 0.14f
-        addBox(list, wx, wy, wz, wx + 1f, wy + h, wz + 1f, null, botUV, sideUV, sideUV, sideUV, sideUV, 1.0f, skyL, blkL)
+        val yPlate = wy + 0.015f
+        val pad = 0.03f
+        val x0 = wx + pad
+        val x1 = wx + 1f - pad
+        val z0 = wz + pad
+        val z1 = wz + 1f - pad
 
-        val yTop = wy + h
         when (state.facing) {
-            BlockFacing.SOUTH -> addQuad(list, wx, yTop, wz, wx + 1f, yTop, wz, wx + 1f, yTop, wz + 1f, wx, yTop, wz + 1f, 0f, 1f, 0f, topUV, 1.0f, skyL, blkL)
-            BlockFacing.NORTH -> addQuad(list, wx + 1f, yTop, wz + 1f, wx, yTop, wz + 1f, wx, yTop, wz, wx + 1f, yTop, wz, 0f, 1f, 0f, topUV, 1.0f, skyL, blkL)
-            BlockFacing.EAST -> addQuad(list, wx + 1f, yTop, wz, wx + 1f, yTop, wz + 1f, wx, yTop, wz + 1f, wx, yTop, wz, 0f, 1f, 0f, topUV, 1.0f, skyL, blkL)
-            else -> addQuad(list, wx, yTop, wz + 1f, wx, yTop, wz, wx + 1f, yTop, wz, wx + 1f, yTop, wz + 1f, 0f, 1f, 0f, topUV, 1.0f, skyL, blkL)
+            BlockFacing.SOUTH -> addQuad(list, x0, yPlate, z0, x1, yPlate, z0, x1, yPlate, z1, x0, yPlate, z1, 0f, 1f, 0f, topUV, 1.0f, skyL, blkL)
+            BlockFacing.NORTH -> addQuad(list, x1, yPlate, z1, x0, yPlate, z1, x0, yPlate, z0, x1, yPlate, z0, 0f, 1f, 0f, topUV, 1.0f, skyL, blkL)
+            BlockFacing.EAST -> addQuad(list, x1, yPlate, z0, x1, yPlate, z1, x0, yPlate, z1, x0, yPlate, z0, 0f, 1f, 0f, topUV, 1.0f, skyL, blkL)
+            else -> addQuad(list, x0, yPlate, z1, x0, yPlate, z0, x1, yPlate, z0, x1, yPlate, z1, 0f, 1f, 0f, topUV, 1.0f, skyL, blkL)
         }
 
-        val backOffset = 0.08f - (state.delayTicks - 1) * 0.14f
-        val torchPositions = floatArrayOf(0.34f, backOffset)
+        // Flat 2D ground diode + delay-tick indicator markers
+        val backOffset = 0.06f - (state.delayTicks - 1) * 0.135f
+        val nodePositions = floatArrayOf(0.32f, backOffset)
         val tBlk = if (state.isPowered) maxOf(blkL, 0.72f) else blkL
-        for (fwdDist in torchPositions) {
+        val nodeAo = if (state.isPowered) 1.25f else 0.85f
+        val yNode = wy + 0.018f
+        val nr = 0.075f
+        for (fwdDist in nodePositions) {
             val cx = wx + 0.5f + state.facing.dx * fwdDist
             val cz = wz + 0.5f + state.facing.dz * fwdDist
-            val tr = 0.0625f
-            val tTop = wy + 0.34f
-            addBox(
+            addQuad(
                 list,
-                cx - tr, yTop, cz - tr,
-                cx + tr, tTop, cz + tr,
-                torchCapUV, torchCapUV, torchSideUV, torchSideUV, torchSideUV, torchSideUV,
-                if (state.isPowered) 1.2f else 0.85f,
-                skyL, tBlk
+                cx - nr, yNode, cz - nr,
+                cx + nr, yNode, cz - nr,
+                cx + nr, yNode, cz + nr,
+                cx - nr, yNode, cz + nr,
+                0f, 1f, 0f, nodeCapUV, nodeAo, skyL, tBlk
             )
         }
 
-        // Authentic dark bedrock locking bar across delay channel when locked by a side repeater
+        // Flat 2D bedrock lock strip when locked by a side repeater
         if (state.isLocked) {
             val lockUV = TextureAtlas.getTileUV(BlockType.BEDROCK.topTex)
             val cx = wx + 0.5f + state.facing.dx * backOffset
             val cz = wz + 0.5f + state.facing.dz * backOffset
-            val barHalfLen = 0.36f
-            val barHalfThk = 0.06f
+            val yLock = wy + 0.021f
+            val halfLen = 0.34f
+            val halfThk = 0.055f
             if (state.facing == BlockFacing.NORTH || state.facing == BlockFacing.SOUTH) {
-                addBox(list, cx - barHalfLen, yTop, cz - barHalfThk, cx + barHalfLen, yTop + 0.10f, cz + barHalfThk, lockUV, lockUV, lockUV, lockUV, lockUV, lockUV, 0.90f, skyL, blkL)
+                addQuad(
+                    list,
+                    cx - halfLen, yLock, cz - halfThk,
+                    cx + halfLen, yLock, cz - halfThk,
+                    cx + halfLen, yLock, cz + halfThk,
+                    cx - halfLen, yLock, cz + halfThk,
+                    0f, 1f, 0f, lockUV, 0.92f, skyL, blkL
+                )
             } else {
-                addBox(list, cx - barHalfThk, yTop, cz - barHalfLen, cx + barHalfThk, yTop + 0.10f, cz + barHalfLen, lockUV, lockUV, lockUV, lockUV, lockUV, lockUV, 0.90f, skyL, blkL)
+                addQuad(
+                    list,
+                    cx - halfThk, yLock, cz - halfLen,
+                    cx + halfThk, yLock, cz - halfLen,
+                    cx + halfThk, yLock, cz + halfLen,
+                    cx - halfThk, yLock, cz + halfLen,
+                    0f, 1f, 0f, lockUV, 0.92f, skyL, blkL
+                )
             }
         }
     }

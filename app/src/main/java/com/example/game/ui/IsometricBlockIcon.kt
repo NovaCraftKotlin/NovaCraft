@@ -14,12 +14,12 @@ import com.example.game.engine.TextureAtlas
 import kotlin.math.roundToInt
 
 /**
- * Renders an authentic Minecraft 3D isometric block icon exported as a crisp 2D bitmap.
- * Recreates the exact Minecraft inventory icon projection:
- * - 32x32 pixel canvas with isometric cube orientation
- * - Real 16x16 pixel-art textures from TextureAtlas for Top, Left, and Right faces
- * - Accurate lighting: Top at 100%, Right at 80%, Left at 60%
- * - Clean pixel silhouette border
+ * Renders an authentic Minecraft 3D isometric block/mechanism icon or crisp 2D pixel-art item icon
+ * onto a 32x32 ARGB bitmap.
+ * - Full blocks render as isometric 3D cubes using TextureAtlas faces.
+ * - 3D architectural & mechanism items (Lever, Doors, Trapdoor, Fence, Fence Gate, Torches, Button, Pressure Plate)
+ *   render as true depth-buffered 3D isometric shapes.
+ * - 2D items (Tools, Swords, Redstone Dust, Repeater, Ingots, Gems, Food) render as crisp 2D pixel art sprites.
  */
 @Composable
 fun IsometricBlockIcon(
@@ -42,11 +42,34 @@ fun IsometricBlockIcon(
 
 private val isometricBitmapCache = HashMap<BlockType, Bitmap>()
 
+private fun isCustom3dIconBlock(block: BlockType): Boolean {
+    return when (block) {
+        BlockType.LEVER,
+        BlockType.OAK_DOOR,
+        BlockType.OAK_TRAPDOOR,
+        BlockType.OAK_FENCE,
+        BlockType.OAK_FENCE_GATE,
+        BlockType.TORCH,
+        BlockType.REDSTONE_TORCH,
+        BlockType.STONE_BUTTON,
+        BlockType.PRESSURE_PLATE -> true
+        else -> false
+    }
+}
+
 private fun renderIsometricBlockBitmap(block: BlockType): Bitmap {
     isometricBitmapCache[block]?.let { return it }
 
     val iconSize = 32
     val bmp = Bitmap.createBitmap(iconSize, iconSize, Bitmap.Config.ARGB_8888)
+
+    if (isCustom3dIconBlock(block)) {
+        val pixels = renderCustom3dIconPixels(block, iconSize)
+        applySilhouetteOutline(pixels, iconSize)
+        bmp.setPixels(pixels, 0, iconSize, 0, 0, iconSize, iconSize)
+        isometricBitmapCache[block] = bmp
+        return bmp
+    }
 
     if (block.isFlatItemIcon) {
         val src = TextureAtlas.getTilePixels(block.sideTex)
@@ -73,40 +96,29 @@ private fun renderIsometricBlockBitmap(block: BlockType): Bitmap {
     val frontPixels = TextureAtlas.getTilePixels(block.frontTex)
 
     val pixels = IntArray(iconSize * iconSize) { 0 }
-
-    // Isometric 3D Cube Mapping onto 32x32 bitmap:
-    // 16x16 grid coordinates (u, v) from 0 to 15 mapped to isometric projection
-    // Origin at cube center
     val originX = 15.5f
     val originY = 15.0f
 
-    // 1. TOP FACE: u from 0..15, v from 0..15
-    // Top face is illuminated (100% brightness, factor = 1.0)
+    // 1. TOP FACE (100% brightness)
     for (v in 0 until 16) {
         for (u in 0 until 16) {
             val color = topPixels[v * 16 + u]
             if ((color ushr 24) == 0) continue
 
-            // Isometric projection of horizontal top plane:
-            // x = originX + (u - v) * 0.82f
-            // y = originY - 6.5f + (u + v) * 0.42f
             val px = (originX + (u - v) * 0.84f).roundToInt()
             val py = (originY - 7.5f + (u + v) * 0.42f).roundToInt()
 
             setPixelSafe(pixels, iconSize, px, py, color, 1.0f)
-            setPixelSafe(pixels, iconSize, px + 1, py, color, 1.0f) // Sub-pixel fill for solid look
+            setPixelSafe(pixels, iconSize, px + 1, py, color, 1.0f)
         }
     }
 
-    // 2. LEFT FACE: u from 0..15, y from 0..15 (Shadowed, 60% brightness, factor = 0.60)
+    // 2. LEFT FACE (62% brightness)
     for (y in 0 until 16) {
         for (u in 0 until 16) {
             val color = sidePixels[y * 16 + u]
             if ((color ushr 24) == 0) continue
 
-            // Left side plane:
-            // x goes from originX - 13.0f to originX
-            // y drops down with depth
             val px = (originX - 13.0f + u * 0.84f).roundToInt()
             val py = (originY - 1.0f + u * 0.42f + y * 0.82f).roundToInt()
 
@@ -115,14 +127,12 @@ private fun renderIsometricBlockBitmap(block: BlockType): Bitmap {
         }
     }
 
-    // 3. RIGHT FACE: u from 0..15, y from 0..15 (Diffuse, 80% brightness, factor = 0.80)
+    // 3. RIGHT FACE (82% brightness)
     for (y in 0 until 16) {
         for (u in 0 until 16) {
             val color = frontPixels[y * 16 + u]
             if ((color ushr 24) == 0) continue
 
-            // Right side plane:
-            // x goes from originX to originX + 13.0f
             val px = (originX + u * 0.84f).roundToInt()
             val py = (originY + 5.5f - u * 0.42f + y * 0.82f).roundToInt()
 
@@ -131,12 +141,173 @@ private fun renderIsometricBlockBitmap(block: BlockType): Bitmap {
         }
     }
 
-    // 4. CRISP SILHOUETTE OUTLINE around the exported 3D cube
     applySilhouetteOutline(pixels, iconSize)
 
     bmp.setPixels(pixels, 0, iconSize, 0, 0, iconSize, iconSize)
     isometricBitmapCache[block] = bmp
     return bmp
+}
+
+private fun renderCustom3dIconPixels(block: BlockType, size: Int): IntArray {
+    val pixels = IntArray(size * size)
+    val depth = FloatArray(size * size) { -9999f }
+
+    fun plotIsoPoint(wx: Float, wy: Float, wz: Float, color: Int, light: Float, bias: Float = 0f) {
+        val a = (color ushr 24) and 0xFF
+        if (a < 20) return
+        val sx = (15.5f + (wx - wz) * 12.6f).roundToInt()
+        val sy = (21.6f + (wx + wz - 1.0f) * 6.3f - wy * 12.6f).roundToInt()
+        val zDepth = wx + wz + wy * 0.92f + bias
+        val shaded = shadeArgb(color, light)
+
+        for (oy in 0..1) {
+            val py = sy + oy
+            if (py !in 0 until size) continue
+            for (ox in 0..1) {
+                val px = sx + ox
+                if (px !in 0 until size) continue
+                val idx = py * size + px
+                if (zDepth >= depth[idx]) {
+                    depth[idx] = zDepth
+                    pixels[idx] = shaded
+                }
+            }
+        }
+    }
+
+    fun drawIsoBox(
+        x0: Float, y0: Float, z0: Float,
+        x1: Float, y1: Float, z1: Float,
+        topTex: IntArray,
+        leftTex: IntArray,
+        rightTex: IntArray,
+        samples: Int = 20,
+        brightBoost: Float = 1.0f
+    ) {
+        // Top (+Y)
+        for (iz in 0 until samples) {
+            val tz = iz / (samples - 1f)
+            val wz = z0 + (z1 - z0) * tz
+            val tv = (tz * 15.99f).toInt().coerceIn(0, 15)
+            for (ix in 0 until samples) {
+                val tx = ix / (samples - 1f)
+                val wx = x0 + (x1 - x0) * tx
+                val tu = (tx * 15.99f).toInt().coerceIn(0, 15)
+                plotIsoPoint(wx, y1, wz, topTex[tv * 16 + tu], 1.0f * brightBoost, bias = 0.01f)
+            }
+        }
+        // Left visible (+Z face at z = z1, u along X, v downward along Y)
+        for (iy in 0 until samples) {
+            val ty = iy / (samples - 1f)
+            val wy = y0 + (y1 - y0) * ty
+            val tv = ((1f - ty) * 15.99f).toInt().coerceIn(0, 15)
+            for (ix in 0 until samples) {
+                val tx = ix / (samples - 1f)
+                val wx = x0 + (x1 - x0) * tx
+                val tu = (tx * 15.99f).toInt().coerceIn(0, 15)
+                plotIsoPoint(wx, wy, z1, leftTex[tv * 16 + tu], 0.68f * brightBoost)
+            }
+        }
+        // Right visible (+X face at x = x1, u along Z, v downward along Y)
+        for (iy in 0 until samples) {
+            val ty = iy / (samples - 1f)
+            val wy = y0 + (y1 - y0) * ty
+            val tv = ((1f - ty) * 15.99f).toInt().coerceIn(0, 15)
+            for (iz in 0 until samples) {
+                val tz = iz / (samples - 1f)
+                val wz = z0 + (z1 - z0) * tz
+                val tu = ((1f - tz) * 15.99f).toInt().coerceIn(0, 15)
+                plotIsoPoint(x1, wy, wz, rightTex[tv * 16 + tu], 0.86f * brightBoost)
+            }
+        }
+    }
+
+    val planks = TextureAtlas.getTilePixels(BlockType.WOOD_PLANKS.topTex)
+    val oakLog = TextureAtlas.getTilePixels(BlockType.OAK_WOOD.sideTex)
+    val cobble = TextureAtlas.getTilePixels(BlockType.COBBLESTONE.topTex)
+    val stone = TextureAtlas.getTilePixels(BlockType.STONE.topTex)
+
+    when (block) {
+        BlockType.LEVER -> {
+            // Cobblestone base
+            drawIsoBox(0.24f, 0.06f, 0.16f, 0.76f, 0.28f, 0.84f, cobble, cobble, cobble, samples = 18)
+            // Slanted wooden lever shaft with red tip
+            val stick = TextureAtlas.getTilePixels(TextureAtlas.TILE_LEVER_STICK)
+            val steps = 22
+            for (s in 0..steps) {
+                val t = s / steps.toFloat()
+                val cy = 0.24f + t * 0.66f
+                val cz = 0.50f - t * 0.28f
+                val cx = 0.50f + t * 0.12f
+                val half = 0.075f
+                val col = if (t > 0.78f) {
+                    (0xFF shl 24) or (208 shl 16) or (46 shl 8) or 38
+                } else {
+                    stick[8 * 16 + 8]
+                }
+                for (dx in -1..1) {
+                    for (dz in -1..1) {
+                        plotIsoPoint(cx + dx * half, cy, cz + dz * half, col, 1.0f, bias = 0.08f)
+                    }
+                }
+            }
+        }
+        BlockType.OAK_DOOR -> {
+            val topDoor = TextureAtlas.getTilePixels(TextureAtlas.TILE_DOOR_TOP)
+            val botDoor = TextureAtlas.getTilePixels(TextureAtlas.TILE_DOOR_BOTTOM)
+            drawIsoBox(0.36f, 0.0f, 0.08f, 0.64f, 0.50f, 0.92f, planks, planks, botDoor, samples = 24)
+            drawIsoBox(0.36f, 0.50f, 0.08f, 0.64f, 1.0f, 0.92f, planks, planks, topDoor, samples = 24)
+        }
+        BlockType.OAK_TRAPDOOR -> {
+            val trap = TextureAtlas.getTilePixels(TextureAtlas.TILE_TRAPDOOR)
+            drawIsoBox(0.06f, 0.34f, 0.06f, 0.94f, 0.58f, 0.94f, trap, planks, planks, samples = 24)
+        }
+        BlockType.OAK_FENCE -> {
+            drawIsoBox(0.12f, 0.06f, 0.36f, 0.36f, 0.96f, 0.64f, planks, oakLog, oakLog, samples = 18)
+            drawIsoBox(0.64f, 0.06f, 0.36f, 0.88f, 0.96f, 0.64f, planks, oakLog, oakLog, samples = 18)
+            drawIsoBox(0.02f, 0.32f, 0.43f, 0.98f, 0.50f, 0.57f, planks, planks, planks, samples = 18)
+            drawIsoBox(0.02f, 0.70f, 0.43f, 0.98f, 0.88f, 0.57f, planks, planks, planks, samples = 18)
+        }
+        BlockType.OAK_FENCE_GATE -> {
+            drawIsoBox(0.06f, 0.14f, 0.36f, 0.24f, 0.92f, 0.64f, oakLog, oakLog, oakLog, samples = 16)
+            drawIsoBox(0.76f, 0.14f, 0.36f, 0.94f, 0.92f, 0.64f, oakLog, oakLog, oakLog, samples = 16)
+            drawIsoBox(0.24f, 0.26f, 0.42f, 0.76f, 0.44f, 0.58f, planks, planks, planks, samples = 16)
+            drawIsoBox(0.24f, 0.62f, 0.42f, 0.76f, 0.80f, 0.58f, planks, planks, planks, samples = 16)
+            drawIsoBox(0.41f, 0.26f, 0.40f, 0.59f, 0.82f, 0.60f, planks, planks, planks, samples = 16, brightBoost = 1.08f)
+        }
+        BlockType.TORCH, BlockType.REDSTONE_TORCH -> {
+            val isRedstone = block == BlockType.REDSTONE_TORCH
+            val shaftTex = if (isRedstone) {
+                TextureAtlas.getTilePixels(TextureAtlas.TILE_TORCH_REDSTONE_ON)
+            } else {
+                TextureAtlas.getTilePixels(TextureAtlas.TILE_TORCH_3D)
+            }
+            val headColor = if (isRedstone) {
+                (0xFF shl 24) or (255 shl 16) or (56 shl 8) or 42
+            } else {
+                (0xFF shl 24) or (255 shl 16) or (214 shl 8) or 76
+            }
+            val headSolid = IntArray(256) { headColor }
+            drawIsoBox(0.40f, 0.08f, 0.40f, 0.60f, 0.72f, 0.60f, shaftTex, planks, planks, samples = 18)
+            drawIsoBox(0.38f, 0.72f, 0.38f, 0.62f, 0.92f, 0.62f, headSolid, headSolid, headSolid, samples = 16, brightBoost = 1.15f)
+        }
+        BlockType.STONE_BUTTON -> {
+            drawIsoBox(0.22f, 0.28f, 0.30f, 0.78f, 0.56f, 0.70f, stone, stone, stone, samples = 20)
+        }
+        BlockType.PRESSURE_PLATE -> {
+            drawIsoBox(0.08f, 0.30f, 0.08f, 0.92f, 0.46f, 0.92f, planks, planks, planks, samples = 24)
+        }
+        else -> Unit
+    }
+    return pixels
+}
+
+private fun shadeArgb(color: Int, lightFactor: Float): Int {
+    val a = (color ushr 24) and 0xFF
+    val r = (((color ushr 16) and 0xFF) * lightFactor).toInt().coerceIn(0, 255)
+    val g = (((color ushr 8) and 0xFF) * lightFactor).toInt().coerceIn(0, 255)
+    val b = ((color and 0xFF) * lightFactor).toInt().coerceIn(0, 255)
+    return (a shl 24) or (r shl 16) or (g shl 8) or b
 }
 
 private fun setPixelSafe(pixels: IntArray, size: Int, x: Int, y: Int, color: Int, lightFactor: Float) {
@@ -152,18 +323,17 @@ private fun setPixelSafe(pixels: IntArray, size: Int, x: Int, y: Int, color: Int
 }
 
 private fun applySilhouetteOutline(pixels: IntArray, size: Int) {
-    val outlineColor = (0xD0 shl 24) or (0x10 shl 16) or (0x10 shl 8) or 0x10 // Dark translucent edge
+    val outlineColor = (0xD0 shl 24) or (0x10 shl 16) or (0x10 shl 8) or 0x10
     val toOutline = ArrayList<Int>()
 
     for (y in 0 until size) {
         for (x in 0 until size) {
             val idx = y * size + x
             if ((pixels[idx] ushr 24) == 0) {
-                // Check if adjacent to a solid pixel
                 val hasSolidNeighbor = (x > 0 && (pixels[idx - 1] ushr 24) > 100) ||
-                        (x < size - 1 && (pixels[idx + 1] ushr 24) > 100) ||
-                        (y > 0 && (pixels[idx - size] ushr 24) > 100) ||
-                        (y < size - 1 && (pixels[idx + size] ushr 24) > 100)
+                    (x < size - 1 && (pixels[idx + 1] ushr 24) > 100) ||
+                    (y > 0 && (pixels[idx - size] ushr 24) > 100) ||
+                    (y < size - 1 && (pixels[idx + size] ushr 24) > 100)
                 if (hasSolidNeighbor) {
                     toOutline.add(idx)
                 }

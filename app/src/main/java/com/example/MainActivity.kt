@@ -42,6 +42,7 @@ import com.example.game.engine.GameRenderer
 import com.example.game.engine.GraphicsQuality
 import com.example.game.engine.InventoryHelper
 import com.example.game.engine.ItemStack
+import com.example.game.engine.NovaCraftStorage
 import com.example.game.engine.Player
 import com.example.game.engine.PlayerProfileManager
 import com.example.game.engine.SteveSkin
@@ -61,9 +62,11 @@ import com.example.game.ui.GamePauseDialog
 import com.example.game.ui.GameSettingsDialog
 import com.example.game.ui.InventorySlotRef
 import com.example.game.ui.MainMenuScreen
+import com.example.game.ui.StoragePermissionDialog
 import com.example.game.ui.WorldLoadMode
 import com.example.game.ui.WorldLoadingScreen
 import com.example.game.ui.WorldsScreen
+import com.example.game.ui.rememberStoragePermissionRequester
 import com.example.ui.theme.MyApplicationTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -242,15 +245,34 @@ fun NovaCraftApp(
     var playerName by remember { mutableStateOf(PlayerProfileManager.DEFAULT_PLAYER_NAME) }
     var hasCustomSkin by remember { mutableStateOf(false) }
     var skinRevision by remember { mutableIntStateOf(SteveSkin.skinRevision) }
-    LaunchedEffect(context) {
+    var showStoragePermissionDialog by remember { mutableStateOf(false) }
+
+    suspend fun syncStorageAndReloadProfile() {
         val loaded = withContext(Dispatchers.IO) {
+            if (NovaCraftStorage.hasStoragePermission(context)) {
+                NovaCraftStorage.syncAllIfPermitted(context)
+            }
             PlayerProfileManager.loadProfile(context)
         }
         playerName = loaded.playerName
         hasCustomSkin = loaded.hasCustomSkin
         skinRevision = SteveSkin.skinRevision
     }
+
+    LaunchedEffect(context) {
+        syncStorageAndReloadProfile()
+    }
     val currentSkinBitmap = remember(skinRevision) { SteveSkin.getSkinBitmap() }
+
+    val requestStoragePermission = rememberStoragePermissionRequester { granted ->
+        NovaCraftStorage.markPermissionPrompted(context, true)
+        if (granted) {
+            showStoragePermissionDialog = false
+            coroutineScope.launch {
+                syncStorageAndReloadProfile()
+            }
+        }
+    }
 
     // Screen navigation & Loading states
     var currentScreen by remember { mutableStateOf(AppScreen.SPLASH) }
@@ -298,6 +320,11 @@ fun NovaCraftApp(
             delay(1750L)
             startupReadyFlow.first { it }
             currentScreen = AppScreen.MAIN_MENU
+            if (!NovaCraftStorage.hasStoragePermission(context) &&
+                !NovaCraftStorage.wasPermissionPrompted(context)
+            ) {
+                showStoragePermissionDialog = true
+            }
         }
     }
 
@@ -371,12 +398,23 @@ fun NovaCraftApp(
         onDispose { onRegisterSaveHook(null) }
     }
 
-    // Sync GLES SurfaceView lifecycle cleanly with the Activity lifecycle
+    // Sync GLES SurfaceView lifecycle cleanly with the Activity lifecycle + check file permission on resume
     DisposableEffect(lifecycleOwner, glSurfaceViewRef) {
         val glView = glSurfaceViewRef
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> glView?.onResume()
+                Lifecycle.Event.ON_RESUME -> {
+                    glView?.onResume()
+                    if (NovaCraftStorage.hasStoragePermission(context)) {
+                        if (showStoragePermissionDialog) {
+                            NovaCraftStorage.markPermissionPrompted(context, true)
+                            showStoragePermissionDialog = false
+                        }
+                        coroutineScope.launch {
+                            syncStorageAndReloadProfile()
+                        }
+                    }
+                }
                 Lifecycle.Event.ON_PAUSE -> glView?.onPause()
                 else -> Unit
             }
@@ -721,6 +759,7 @@ fun NovaCraftApp(
                         selectedHotbarIndex = selectedSlotIndex,
                         skinBitmap = currentSkinBitmap,
                         skinRevision = skinRevision,
+                        playerName = playerName,
                         onSelectHotbarIndex = { slotIdx ->
                             selectedSlotIndex = slotIdx
                             val st = hotbarSlots.getOrElse(slotIdx) { ItemStack.EMPTY }
@@ -952,7 +991,18 @@ fun NovaCraftApp(
             )
         }
 
-        // ---------------- 6. WORLD GENERATING / LOADING SCREEN OVERLAY ----------------
+        // ---------------- 6. FIRST-OPEN FILE PERMISSION DIALOG (games/novacraft) ----------------
+        if (showStoragePermissionDialog && currentScreen == AppScreen.MAIN_MENU) {
+            StoragePermissionDialog(
+                onRequestPermission = requestStoragePermission,
+                onSkip = {
+                    NovaCraftStorage.markPermissionPrompted(context, true)
+                    showStoragePermissionDialog = false
+                }
+            )
+        }
+
+        // ---------------- 7. WORLD GENERATING / LOADING SCREEN OVERLAY ----------------
         worldLoadMode?.let { mode ->
             WorldLoadingScreen(
                 mode = mode,

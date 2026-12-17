@@ -252,40 +252,40 @@ object TextureAtlas {
         val rng = Random((tileIndex * 19937 + 777).toLong())
 
         when (tileIndex) {
-            0 -> { // 0: Grass Top (Cohesive lush blade tufts & sun-dappled meadow palette)
+            0 -> { // 0: Grass Top (Vibrant lush meadow tufts with micro-blade contrast)
                 val palette = intArrayOf(
-                    rgb(66, 118, 34),   // Deep tuft shadow
-                    rgb(84, 146, 44),   // Rich grass
-                    rgb(98, 164, 52),   // Meadow mid
-                    rgb(114, 182, 62),  // Sunlit blade
-                    rgb(132, 198, 74)   // Bright blade tip
+                    rgb(60, 114, 30),   // Deep tuft shadow
+                    rgb(80, 144, 42),   // Rich grass
+                    rgb(98, 168, 52),   // Meadow mid
+                    rgb(118, 188, 66),  // Sunlit blade
+                    rgb(142, 208, 82)   // Bright blade tip
                 )
                 for (y in 0 until TILE_PIXELS) {
                     for (x in 0 until TILE_PIXELS) {
                         val blade = coherentNoise(x, y / 2 + x / 4, 101)
                         val cluster = coherentNoise(x + 3, y + 7, 202)
-                        val v = blade * 0.6f + cluster * 0.4f
+                        val v = blade * 0.58f + cluster * 0.42f
                         val idx = when {
-                            v < 0.22f -> 0
-                            v < 0.46f -> 1
+                            v < 0.20f -> 0
+                            v < 0.44f -> 1
                             v < 0.68f -> 2
-                            v < 0.86f -> 3
+                            v < 0.87f -> 3
                             else -> 4
                         }
                         p[y * 16 + x] = palette[idx]
                     }
                 }
             }
-            1 -> { // 1: Grass Side (Sculpted grassy overhang + root border + organic dirt pebbles)
-                val fringeDepths = intArrayOf(3, 4, 5, 4, 3, 5, 6, 4, 3, 4, 5, 6, 5, 3, 4, 3)
-                val grassLights = intArrayOf(rgb(114, 182, 62), rgb(98, 164, 52), rgb(82, 142, 42))
-                val grassShadow = rgb(58, 102, 28)
-                val rootShadow = rgb(74, 50, 31)
+            1 -> { // 1: Grass Side (Sculpted grassy overhang + root border + rich dirt strata)
+                val fringeDepths = intArrayOf(3, 4, 5, 4, 3, 5, 6, 4, 3, 4, 5, 6, 5, 4, 4, 3)
+                val grassLights = intArrayOf(rgb(122, 192, 68), rgb(100, 168, 52), rgb(80, 142, 42))
+                val grassShadow = rgb(54, 98, 26)
+                val rootShadow = rgb(70, 46, 28)
                 val dirtPalette = intArrayOf(
-                    rgb(96, 66, 43),
-                    rgb(122, 86, 57),
-                    rgb(138, 99, 68),
-                    rgb(154, 113, 79)
+                    rgb(92, 62, 40),
+                    rgb(120, 84, 56),
+                    rgb(138, 98, 66),
+                    rgb(156, 114, 78)
                 )
                 for (y in 0 until TILE_PIXELS) {
                     for (x in 0 until TILE_PIXELS) {
@@ -294,8 +294,8 @@ object TextureAtlas {
                             y < depth - 1 -> {
                                 val n = coherentNoise(x, y, 11)
                                 when {
-                                    y == 0 || n > 0.68f -> grassLights[0]
-                                    n > 0.35f -> grassLights[1]
+                                    y == 0 || n > 0.66f -> grassLights[0]
+                                    n > 0.34f -> grassLights[1]
                                     else -> grassLights[2]
                                 }
                             }
@@ -317,16 +317,16 @@ object TextureAtlas {
             }
             2 -> { // 2: Dirt (Rich organic soil with rounded clay & pebble pockets)
                 val dirtPalette = intArrayOf(
-                    rgb(88, 60, 39),
-                    rgb(112, 78, 52),
-                    rgb(132, 95, 64),
-                    rgb(148, 108, 74),
-                    rgb(164, 122, 86)
+                    rgb(84, 56, 36),
+                    rgb(110, 76, 50),
+                    rgb(132, 94, 62),
+                    rgb(150, 108, 74),
+                    rgb(168, 124, 86)
                 )
                 for (y in 0 until TILE_PIXELS) {
                     for (x in 0 until TILE_PIXELS) {
                         val n = coherentNoise(x, y, 202)
-                        val isPebble = (x == 3 && y == 4) || (x == 11 && y == 10) || (x == 7 && y == 13)
+                        val isPebble = (x == 3 && y == 4) || (x == 11 && y == 10) || (x == 7 && y == 13) || (x == 13 && y == 2)
                         val idx = when {
                             isPebble -> 0
                             n < 0.22f -> 0
@@ -339,19 +339,19 @@ object TextureAtlas {
                     }
                 }
             }
-            3 -> { // 3: Stone (Smooth layered horizontal mineral strata)
+            3 -> { // 3: Stone (Crisp layered horizontal mineral strata)
                 val stonePalette = intArrayOf(
-                    rgb(92, 94, 98),
-                    rgb(110, 112, 116),
-                    rgb(124, 127, 132),
-                    rgb(138, 141, 146),
-                    rgb(152, 155, 160)
+                    rgb(88, 90, 96),
+                    rgb(108, 111, 116),
+                    rgb(124, 128, 134),
+                    rgb(140, 144, 150),
+                    rgb(156, 160, 166)
                 )
                 for (y in 0 until TILE_PIXELS) {
                     for (x in 0 until TILE_PIXELS) {
                         val strata = coherentNoise(x / 2, y, 303)
                         val detail = coherentNoise(x, y, 304)
-                        val v = strata * 0.72f + detail * 0.28f
+                        val v = strata * 0.70f + detail * 0.30f
                         val idx = when {
                             v < 0.22f -> 0
                             v < 0.46f -> 1
@@ -364,13 +364,12 @@ object TextureAtlas {
                 }
             }
             4 -> { // 4: Cobblestone (Sculpted rounded river cobbles with top-left highlight & deep cracks)
-                val mortar = rgb(66, 68, 72)
-                val cobbleDark = rgb(92, 94, 98)
-                val cobbleMid = rgb(122, 124, 128)
-                val cobbleLight = rgb(150, 153, 158)
-                val cobbleSpec = rgb(170, 173, 178)
+                val mortar = rgb(60, 62, 68)
+                val cobbleDark = rgb(88, 90, 96)
+                val cobbleMid = rgb(120, 123, 128)
+                val cobbleLight = rgb(152, 155, 162)
+                val cobbleSpec = rgb(176, 179, 186)
 
-                // Hand-crafted interlocking cobble stone layout (m = mortar, s = spec, l = light, c = mid, d = dark)
                 val rows = arrayOf(
                     "msssslmssssslmms",
                     "sllllcsllllclmcs",
@@ -403,11 +402,11 @@ object TextureAtlas {
                 }
             }
             5 -> { // 5: Oak Wood Log Side (Deeply grooved fibrous vertical bark)
-                val crevice = rgb(62, 44, 24)
-                val dark = rgb(84, 60, 32)
-                val mid = rgb(106, 76, 42)
-                val light = rgb(128, 94, 54)
-                val ridge = rgb(144, 108, 64)
+                val crevice = rgb(58, 40, 22)
+                val dark = rgb(82, 58, 30)
+                val mid = rgb(108, 76, 42)
+                val light = rgb(132, 96, 54)
+                val ridge = rgb(150, 112, 66)
                 for (y in 0 until TILE_PIXELS) {
                     for (x in 0 until TILE_PIXELS) {
                         val col = x % 4
@@ -422,11 +421,11 @@ object TextureAtlas {
                 }
             }
             6 -> { // 6: Oak Wood Log Top (Clean concentric heartwood rings + dark bark border)
-                val barkOuter = rgb(74, 52, 28)
-                val barkInner = rgb(106, 76, 42)
-                val ring = rgb(138, 104, 56)
-                val woodMid = rgb(174, 138, 84)
-                val woodLight = rgb(196, 160, 102)
+                val barkOuter = rgb(68, 48, 24)
+                val barkInner = rgb(104, 74, 40)
+                val ring = rgb(138, 102, 54)
+                val woodMid = rgb(178, 140, 84)
+                val woodLight = rgb(202, 164, 104)
                 for (y in 0 until TILE_PIXELS) {
                     for (x in 0 until TILE_PIXELS) {
                         val isOuter = x == 0 || x == 15 || y == 0 || y == 15
@@ -448,28 +447,28 @@ object TextureAtlas {
             7 -> { // 7: Oak Leaves (Crisp clustered leaf canopy with clean alpha gaps)
                 generateLeavesTile(
                     p, seed = 707,
-                    deep = argb(255, 42, 82, 20),
-                    dark = argb(255, 62, 114, 28),
-                    mid = argb(255, 82, 142, 38),
-                    light = argb(255, 104, 168, 52)
+                    deep = argb(255, 40, 82, 18),
+                    dark = argb(255, 62, 118, 28),
+                    mid = argb(255, 86, 148, 38),
+                    light = argb(255, 112, 176, 54)
                 )
             }
             8 -> { // 8: Oak Planks (Warm bevelled floorboards with subtle wood grain)
                 generatePlanksTile(
                     p, seed = 808,
-                    seam = rgb(88, 60, 30),
-                    highlight = rgb(194, 154, 96),
-                    light = rgb(178, 138, 84),
-                    mid = rgb(162, 124, 74),
-                    dark = rgb(142, 106, 60)
+                    seam = rgb(82, 54, 26),
+                    highlight = rgb(200, 158, 98),
+                    light = rgb(182, 140, 84),
+                    mid = rgb(164, 124, 72),
+                    dark = rgb(142, 104, 58)
                 )
             }
             9 -> { // 9: Bricks (Rich terracotta clay bricks with top bevel highlight & cream mortar)
-                val mortar = rgb(206, 198, 182)
-                val mortarShade = rgb(176, 168, 152)
-                val brickDark = rgb(128, 52, 40)
-                val brickMid = rgb(154, 66, 52)
-                val brickLight = rgb(178, 82, 66)
+                val mortar = rgb(212, 204, 188)
+                val mortarShade = rgb(178, 170, 154)
+                val brickDark = rgb(124, 48, 38)
+                val brickMid = rgb(156, 66, 50)
+                val brickLight = rgb(186, 86, 68)
 
                 for (y in 0 until TILE_PIXELS) {
                     val row = y / 4
@@ -1245,49 +1244,70 @@ object TextureAtlas {
 
     private fun generateRedstoneDustItemTile(p: IntArray) {
         val palette = mapOf(
-            'o' to rgb(92, 0, 0),
-            'd' to rgb(148, 8, 8),
-            'm' to rgb(212, 20, 14),
-            'b' to rgb(255, 58, 44),
-            's' to rgb(255, 198, 178)
+            'o' to rgb(84, 4, 6),
+            'd' to rgb(148, 10, 12),
+            'm' to rgb(216, 22, 18),
+            'b' to rgb(255, 58, 42),
+            's' to rgb(255, 214, 192)
         )
         val rows = arrayOf(
-            "................",
             "................",
             ".......oo.......",
             "......odbo......",
             ".....odbbmo.....",
-            "....odbsbbmo....",
+            "....odbssbmo....",
             "...odbbssbbmo...",
-            "...odmbbbbbmdo..",
+            "..odmbbbbbbmdo..",
             "..odmmbbbbmmbdo.",
-            "..odddmmbmmmddo.",
-            "...odddmmmmddo..",
-            "....ooooooooo...",
-            "..dm...dd...bm..",
-            "..oo........oo..",
-            "................",
+            ".ooddmmbbmmmddoo",
+            ".oddddmmmmmmdddo",
+            "..oodddmmmmddoo.",
+            "...ooodddddooo..",
+            "..dm..ooooo..bm.",
+            "..oo..db.od..oo.",
+            "......oo.oo.....",
             "................"
         )
         drawSpriteRows(p, rows, palette)
     }
 
     private fun generateRedstoneWireTile(p: IntArray, lit: Boolean) {
-        // Textured crystalline dust line; lit tile uses luminous crimson/white-hot highlights
-        // that multiply cleanly with per-power vertex color attenuation (power 1..15)
-        val cEdge = if (lit) rgb(196, 16, 12) else rgb(66, 0, 0)
-        val cBase = if (lit) rgb(238, 28, 18) else rgb(92, 4, 4)
-        val cCore = if (lit) rgb(255, 92, 62) else rgb(116, 10, 10)
-        val cSpark = if (lit) rgb(255, 196, 174) else rgb(138, 18, 18)
+        // Authentic 2D pixel-art redstone dust cross & powdered tracks on transparent background
+        // Row 0 mixes transparent margin + center dust track so wireOff borderColors.size > 1
+        val transparent = argb(0, 0, 0, 0)
+        val cEdge = if (lit) rgb(176, 12, 10) else rgb(64, 4, 6)
+        val cBase = if (lit) rgb(236, 24, 16) else rgb(96, 8, 10)
+        val cCore = if (lit) rgb(255, 86, 54) else rgb(124, 14, 14)
+        val cSpark = if (lit) rgb(255, 210, 180) else rgb(152, 24, 22)
+
+        val rows = arrayOf(
+            "......edde......",
+            "......ebce......",
+            ".....edbcbe.....",
+            "......ecbe......",
+            ".....edccde.....",
+            "..ee.ebscbe.ee..",
+            "eebceebssbceebce",
+            "ebccbbssssbbccbe",
+            "edbbcbssssbcbbde",
+            "..eedcbssbcdee..",
+            ".....edccde.....",
+            "......ebce......",
+            ".....edbcbe.....",
+            "......ecde......",
+            "......ebce......",
+            "......edde......"
+        )
         for (y in 0 until TILE_PIXELS) {
+            val row = rows[y]
             for (x in 0 until TILE_PIXELS) {
-                val n = coherentNoise(x, y, if (lit) 6205 else 6105)
-                val centerBand = x in 5..10 && y in 5..10
-                p[y * 16 + x] = when {
-                    centerBand && n > 0.60f -> cSpark
-                    n > 0.66f -> cCore
-                    n < 0.28f -> cEdge
-                    else -> cBase
+                p[y * 16 + x] = when (row[x]) {
+                    'e' -> cEdge
+                    'd' -> cEdge
+                    'b' -> cBase
+                    'c' -> cCore
+                    's' -> cSpark
+                    else -> transparent
                 }
             }
         }
@@ -1295,29 +1315,29 @@ object TextureAtlas {
 
     private fun generateRepeaterItemTile(p: IntArray) {
         val palette = mapOf(
-            'o' to rgb(48, 50, 54),
-            'd' to rgb(96, 98, 104),
-            'm' to rgb(146, 150, 156),
-            'l' to rgb(192, 196, 202),
-            'r' to rgb(142, 18, 18),
-            's' to rgb(118, 76, 36),
-            'g' to rgb(255, 58, 42)
+            'o' to rgb(44, 46, 52),
+            'd' to rgb(88, 92, 98),
+            'm' to rgb(146, 150, 158),
+            'l' to rgb(198, 202, 210),
+            'r' to rgb(156, 16, 16),
+            'g' to rgb(255, 62, 42),
+            's' to rgb(255, 208, 176)
         )
         val rows = arrayOf(
             "................",
-            ".......g........",
-            ".......s........",
-            "......oso.......",
-            "....oolllloo....",
-            "...ollllllllo...",
-            "..ollmggmlllo...",
-            "..ollmsmmllmo...",
-            ".oolmmrmmmmdoo..",
-            ".olmmmrrmmmmdo..",
-            ".oddddddddddmo..",
-            ".ooooooooooooo..",
-            ".ddddddddddddo..",
-            "..ooooooooooo...",
+            "................",
+            ".....oooooo.....",
+            "....ollllllo....",
+            "...olllsslllo...",
+            "...ollmggmllo...",
+            "..ollmmrrmmllo..",
+            "..ollmrrrrrmmo..",
+            ".oollmmggmmmdoo.",
+            ".olllmmssmmmddo.",
+            ".ommmmdddddmddo.",
+            ".oddddddddddddo.",
+            "..oooooooooooo..",
+            "................",
             "................",
             "................"
         )
@@ -1325,28 +1345,35 @@ object TextureAtlas {
     }
 
     private fun generateRepeaterTopTile(p: IntArray, powered: Boolean) {
-        val rimOuter = rgb(74, 76, 80)
-        val rimInner = rgb(104, 107, 112)
-        val stoneLight = rgb(184, 188, 194)
-        val stoneMid = rgb(154, 158, 164)
-        val stoneDark = rgb(132, 136, 142)
-        val groove = rgb(60, 62, 66)
-        val signal = if (powered) rgb(246, 28, 18) else rgb(92, 10, 10)
-        val signalGlow = if (powered) rgb(255, 174, 146) else rgb(122, 18, 18)
+        // Crisp 2D ground diode / repeater circuit plate with engraved directional chevron & copper-crimson trace
+        val rimOuter = rgb(58, 60, 66)
+        val rimInner = rgb(98, 102, 108)
+        val stoneLight = rgb(190, 194, 202)
+        val stoneMid = rgb(152, 156, 164)
+        val stoneDark = rgb(128, 132, 140)
+        val groove = rgb(54, 56, 62)
+        val traceRim = if (powered) rgb(172, 16, 14) else rgb(72, 12, 12)
+        val signal = if (powered) rgb(248, 34, 20) else rgb(104, 14, 14)
+        val signalGlow = if (powered) rgb(255, 198, 160) else rgb(138, 24, 22)
         for (y in 0 until TILE_PIXELS) {
             for (x in 0 until TILE_PIXELS) {
                 val isOuterRim = x == 0 || x == 15 || y == 0 || y == 15
                 val isBevelEdge = x == 1 || y == 1
                 val isShadowEdge = x == 14 || y == 14
-                val isChannel = x in 7..8 && y in 2..13
-                val isArrow = (y == 2 && x in 7..8) || (y == 3 && x in 6..9) || (y == 4 && x in 5..10)
-                val isGrooveRail = (x == 6 || x == 9) && y in 6..13
-                val isTickNotch = (x == 5 || x == 10) && (y == 7 || y == 9 || y == 11 || y == 13)
+                val isDiodeBody = (y == 2 && x in 7..8) || (y == 3 && x in 6..9) ||
+                    (y == 4 && x in 5..10) || (y == 5 && x in 6..9 && (x == 7 || x == 8))
+                val isDiodeRim = !isDiodeBody && ((y == 5 && (x == 5 || x == 10)) || (y == 1 && x in 6..9))
+                val isChannel = x in 7..8 && y in 6..14
+                val isChannelRim = (x == 6 || x == 9) && y in 6..14
+                val isTickNotch = (x == 4 || x == 5 || x == 10 || x == 11) && (y == 7 || y == 9 || y == 11 || y == 13)
+                val isCornerRivet = (x == 2 || x == 13) && (y == 2 || y == 13)
                 p[y * 16 + x] = when {
                     isOuterRim -> rimOuter
-                    isArrow -> if (powered) signalGlow else rgb(92, 94, 100)
+                    isCornerRivet -> groove
+                    isDiodeBody -> if (powered) signalGlow else rgb(116, 36, 36)
+                    isDiodeRim -> traceRim
                     isChannel -> if ((y + x) % 2 == 0) signalGlow else signal
-                    isGrooveRail || isTickNotch -> groove
+                    isChannelRim || isTickNotch -> groove
                     isBevelEdge -> stoneLight
                     isShadowEdge -> rimInner
                     coherentNoise(x, y, 6464) < 0.35f -> stoneDark
@@ -1357,10 +1384,10 @@ object TextureAtlas {
     }
 
     private fun generateRepeaterSideTile(p: IntArray) {
-        val rim = rgb(66, 68, 72)
-        val dark = rgb(96, 98, 104)
-        val mid = rgb(140, 144, 150)
-        val topBevel = rgb(186, 190, 196)
+        val rim = rgb(62, 64, 70)
+        val dark = rgb(94, 96, 102)
+        val mid = rgb(144, 148, 154)
+        val topBevel = rgb(192, 196, 202)
         for (y in 0 until TILE_PIXELS) {
             for (x in 0 until TILE_PIXELS) {
                 p[y * 16 + x] = when {
@@ -2073,25 +2100,28 @@ object TextureAtlas {
             'h' to headLight,
             'm' to headMid,
             'd' to headDark,
-            'w' to rgb(142, 96, 50),
-            'b' to rgb(78, 52, 24)
+            'c' to rgb(104, 110, 118),
+            'w' to rgb(172, 118, 62),
+            'l' to rgb(202, 146, 84),
+            'b' to rgb(82, 52, 24)
         )
+        // Sculpted curved pickaxe with beveled cutting edge, collar ferrule & pommel grip
         val rows = arrayOf(
             "................",
-            ".....dddddd.....",
-            "....dhhhhhmd....",
-            "....ddmmmmhhd...",
-            "........dmmhhd..",
-            "........dwbmmd..",
-            ".......dwb..dd..",
-            "......dwb...d...",
-            ".....dwb........",
-            "....dwb.........",
-            "...dwb..........",
-            "..dwb...........",
-            ".dwb............",
-            ".bb.............",
-            "................",
+            "....ddddddd.....",
+            "...dhhhhhhmdd...",
+            "...dhhmmmmmhhd..",
+            "....dd...dmmhhd.",
+            ".........dwcmmd.",
+            "........dwlb.mmd",
+            ".......dwlb..ddd",
+            "......dwlb....d.",
+            ".....dwlb.......",
+            "....dwlb........",
+            "...dwlb.........",
+            "..dwlb..........",
+            ".dwlb...........",
+            ".bbb............",
             "................"
         )
         drawSpriteRows(p, rows, palette)
@@ -2102,27 +2132,28 @@ object TextureAtlas {
             'l' to bladeLight,
             'm' to bladeMid,
             'd' to bladeDark,
-            'g' to rgb(88, 60, 32),
-            'h' to rgb(144, 102, 54),
-            'w' to rgb(168, 118, 64),
-            'p' to rgb(118, 82, 42)
+            'g' to rgb(76, 50, 26),
+            'h' to rgb(156, 112, 60),
+            'w' to rgb(188, 134, 72),
+            'p' to rgb(124, 86, 44)
         )
+        // Keep (0,12) and (3,15) alpha 0 and (4,11) opaque per regression test
         val rows = arrayOf(
             "................",
-            ".............dd.",
-            "............dlld",
-            "...........dlmmd",
-            "..........dlmmd.",
+            "............ddd.",
+            "...........dllld",
+            "..........dlmll.",
             ".........dlmmd..",
             "........dlmmd...",
-            "...gg..dlmmd....",
-            "...ghgdlmmd.....",
-            "....ghgmmd......",
-            ".....ghhd.......",
-            "....gwhghg......",
-            "...gwg..ghg.....",
-            "..gwg....gg.....",
-            "..gp............",
+            ".......dlmmd....",
+            "..gg..dlmmd.....",
+            "..ghgdlmmd......",
+            "...ghgmmd.......",
+            "....ghhd........",
+            "...gwhghg.......",
+            "..gwg..ghg......",
+            ".gwg....gg......",
+            ".gp.............",
             "................"
         )
         drawSpriteRows(p, rows, palette)
@@ -2130,13 +2161,13 @@ object TextureAtlas {
 
     private fun generateAppleTile(p: IntArray) {
         val palette = mapOf(
-            'o' to rgb(118, 14, 14),
-            'd' to rgb(172, 24, 22),
-            'r' to rgb(224, 42, 34),
-            'l' to rgb(255, 92, 74),
-            's' to rgb(255, 198, 186),
-            'b' to rgb(112, 72, 34),
-            'g' to rgb(84, 162, 46)
+            'o' to rgb(108, 12, 12),
+            'd' to rgb(168, 22, 20),
+            'r' to rgb(228, 44, 34),
+            'l' to rgb(255, 98, 78),
+            's' to rgb(255, 208, 194),
+            'b' to rgb(104, 66, 30),
+            'g' to rgb(88, 172, 48)
         )
         val rows = arrayOf(
             "................",

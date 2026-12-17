@@ -409,6 +409,9 @@ object WorldSaveManager {
             existing.removeAll { it.id == updatedMeta.id }
             existing.add(0, updatedMeta)
             updateIndex(context, existing)
+
+            // Mirror save into games/novacraft/worlds/<WorldName> when permitted
+            NovaCraftStorage.syncSingleWorldToExternal(context, data.copy(metadata = updatedMeta))
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -425,5 +428,7 @@ object WorldSaveManager {
         val existing = listWorldsRaw(context).toMutableList()
         existing.removeAll { it.id == worldId }
         updateIndex(context, existing)
+
+        NovaCraftStorage.deleteExternalWorld(context, worldId)
     }
 }

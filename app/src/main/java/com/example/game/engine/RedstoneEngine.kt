@@ -162,6 +162,9 @@ class RedstoneEngine {
     private val trapdoors = ConcurrentHashMap<Long, TrapdoorState>()
     private val fenceGates = ConcurrentHashMap<Long, FenceGateState>()
     private val blockFacings = ConcurrentHashMap<Long, BlockFacing>()
+    private val redstoneBlocks = ConcurrentHashMap.newKeySet<Long>()
+    private val redstoneLamps = ConcurrentHashMap.newKeySet<Long>()
+    private val tntBlocks = ConcurrentHashMap.newKeySet<Long>()
 
     val primedTnts = CopyOnWriteArrayList<PrimedTntEntity>()
     private val pendingEntityPushes = CopyOnWriteArrayList<PistonPushEvent>()
@@ -226,6 +229,9 @@ class RedstoneEngine {
             trapdoors.clear()
             fenceGates.clear()
             blockFacings.clear()
+            redstoneBlocks.clear()
+            redstoneLamps.clear()
+            tntBlocks.clear()
             primedTnts.clear()
             pendingEntityPushes.clear()
             needsEvaluate = false
@@ -297,6 +303,9 @@ class RedstoneEngine {
                                         }
                                     }
                                 }
+                                BlockType.REDSTONE_BLOCK -> redstoneBlocks.add(key)
+                                BlockType.REDSTONE_LAMP, BlockType.REDSTONE_LAMP_ON -> redstoneLamps.add(key)
+                                BlockType.TNT -> tntBlocks.add(key)
                                 else -> Unit
                             }
                         }
@@ -394,6 +403,7 @@ class RedstoneEngine {
         val key = pack(x, y, z)
         synchronized(lock) {
             if (oldBlock != newBlock) {
+                updateTrackedBlockSets(key, oldBlock, newBlock)
                 if (oldBlock == BlockType.REDSTONE) redstonePower.remove(key)
                 if (oldBlock == BlockType.REPEATER) repeaters.remove(key)
                 if (oldBlock == BlockType.REDSTONE_TORCH) redstoneTorches.remove(key)
@@ -648,7 +658,7 @@ class RedstoneEngine {
                     val nextTimer = state.countdownSec - dt
                     if (nextTimer <= 0f) {
                         redstoneTorches[key] = state.copy(isLit = state.pendingLit, countdownSec = 0f)
-                        markChunkDirtyAt(world, unpackX(key), unpackZ(key))
+                        markChunkDirtyAt(world, unpackX(key), unpackZ(key), lightChanged = true)
                         stateChanged = true
                     } else {
                         redstoneTorches[key] = state.copy(countdownSec = nextTimer)
@@ -662,7 +672,7 @@ class RedstoneEngine {
                     val nextTimer = state.countdownSec - dt
                     if (nextTimer <= 0f) {
                         repeaters[key] = state.copy(isPowered = state.pendingTarget, countdownSec = 0f)
-                        markChunkDirtyAt(world, unpackX(key), unpackZ(key))
+                        markChunkDirtyAt(world, unpackX(key), unpackZ(key), lightChanged = true)
                         stateChanged = true
                     } else {
                         repeaters[key] = state.copy(countdownSec = nextTimer)
@@ -907,20 +917,18 @@ class RedstoneEngine {
             val torchPoweredCells = HashSet<Long>() // Cells fed by lit Redstone Torches (all 6 except attachedDir)
 
             // 1. Collect strong blocks & direct power emissions from Torches, Levers, Buttons, Plates, Repeaters, Redstone Blocks
-            for (chunk in world.getAllChunks()) {
-                val baseX = chunk.chunkX * Chunk.SIZE_X
-                val baseZ = chunk.chunkZ * Chunk.SIZE_Z
-                for (y in 0 until Chunk.HEIGHT) {
-                    for (lz in 0 until Chunk.SIZE_Z) {
-                        for (lx in 0 until Chunk.SIZE_X) {
-                            if (chunk.getBlock(lx, y, lz) != BlockType.REDSTONE_BLOCK) continue
-                            val wx = baseX + lx
-                            val wz = baseZ + lz
-                            for (f in BlockFacing.values()) {
-                                directPowerCells.add(pack(wx + f.dx, y + f.dy, wz + f.dz))
-                            }
-                        }
-                    }
+            val rbIter = redstoneBlocks.iterator()
+            while (rbIter.hasNext()) {
+                val rbKey = rbIter.next()
+                val wx = unpackX(rbKey)
+                val wy = unpackY(rbKey)
+                val wz = unpackZ(rbKey)
+                if (world.getBlock(wx, wy, wz) != BlockType.REDSTONE_BLOCK) {
+                    rbIter.remove()
+                    continue
+                }
+                for (f in BlockFacing.values()) {
+                    directPowerCells.add(pack(wx + f.dx, wy + f.dy, wz + f.dz))
                 }
             }
 
@@ -1116,15 +1124,17 @@ class RedstoneEngine {
                 }
             }
 
-            // Mark chunks dirty for any Redstone wires whose lit state changed
-            for (k in redstonePower.keys) {
-                if ((newPowerMap[k] ?: 0) <= 0) {
-                    markChunkDirtyAt(world, unpackX(k), unpackZ(k))
+            // Mark chunks dirty for any Redstone wires whose power level or lit state changed
+            for ((k, oldPwr) in redstonePower) {
+                val newPwr = newPowerMap[k] ?: 0
+                if (newPwr != oldPwr) {
+                    val litChanged = (oldPwr > 0) != (newPwr > 0)
+                    markChunkDirtyAt(world, unpackX(k), unpackZ(k), lightChanged = litChanged)
                 }
             }
-            for ((k, pwr) in newPowerMap) {
-                if (pwr > 0 && (redstonePower[k] ?: 0) <= 0) {
-                    markChunkDirtyAt(world, unpackX(k), unpackZ(k))
+            for ((k, newPwr) in newPowerMap) {
+                if (newPwr > 0 && !redstonePower.containsKey(k)) {
+                    markChunkDirtyAt(world, unpackX(k), unpackZ(k), lightChanged = true)
                 }
             }
             redstonePower.clear()
@@ -1225,35 +1235,39 @@ class RedstoneEngine {
                 return false
             }
 
-            // 5. Update Redstone Lamps & TNT blocks in loaded chunks
-            for (chunk in world.getAllChunks()) {
-                val baseX = chunk.chunkX * Chunk.SIZE_X
-                val baseZ = chunk.chunkZ * Chunk.SIZE_Z
-                for (y in 0 until Chunk.HEIGHT) {
-                    for (lz in 0 until Chunk.SIZE_Z) {
-                        for (lx in 0 until Chunk.SIZE_X) {
-                            val b = chunk.getBlock(lx, y, lz)
-                            when (b) {
-                                BlockType.REDSTONE_LAMP, BlockType.REDSTONE_LAMP_ON -> {
-                                    val wx = baseX + lx
-                                    val wz = baseZ + lz
-                                    val powered = isBlockExternallyPowered(wx, y, wz)
-                                    if (powered && b == BlockType.REDSTONE_LAMP) {
-                                        setWorldBlockInternal(world, wx, y, wz, BlockType.REDSTONE_LAMP_ON)
-                                    } else if (!powered && b == BlockType.REDSTONE_LAMP_ON) {
-                                        setWorldBlockInternal(world, wx, y, wz, BlockType.REDSTONE_LAMP)
-                                    }
-                                }
-                                BlockType.TNT -> {
-                                    val wx = baseX + lx
-                                    val wz = baseZ + lz
-                                    if (isBlockExternallyPowered(wx, y, wz)) {
-                                        igniteTnt(wx, y, wz, world, shortFuse = false)
-                                    }
-                                }
-                                else -> Unit
-                            }
-                        }
+            // 5. Update tracked Redstone Lamps & TNT blocks
+            if (redstoneLamps.isNotEmpty()) {
+                val lampSnapshot = redstoneLamps.toList()
+                for (lKey in lampSnapshot) {
+                    val wx = unpackX(lKey)
+                    val wy = unpackY(lKey)
+                    val wz = unpackZ(lKey)
+                    val b = world.getBlock(wx, wy, wz)
+                    if (b != BlockType.REDSTONE_LAMP && b != BlockType.REDSTONE_LAMP_ON) {
+                        redstoneLamps.remove(lKey)
+                        continue
+                    }
+                    val powered = isBlockExternallyPowered(wx, wy, wz)
+                    if (powered && b == BlockType.REDSTONE_LAMP) {
+                        setWorldBlockInternal(world, wx, wy, wz, BlockType.REDSTONE_LAMP_ON)
+                    } else if (!powered && b == BlockType.REDSTONE_LAMP_ON) {
+                        setWorldBlockInternal(world, wx, wy, wz, BlockType.REDSTONE_LAMP)
+                    }
+                }
+            }
+
+            if (tntBlocks.isNotEmpty()) {
+                val tntSnapshot = tntBlocks.toList()
+                for (tKey in tntSnapshot) {
+                    val wx = unpackX(tKey)
+                    val wy = unpackY(tKey)
+                    val wz = unpackZ(tKey)
+                    if (world.getBlock(wx, wy, wz) != BlockType.TNT) {
+                        tntBlocks.remove(tKey)
+                        continue
+                    }
+                    if (isBlockExternallyPowered(wx, wy, wz)) {
+                        igniteTnt(wx, wy, wz, world, shortFuse = false)
                     }
                 }
             }
@@ -1476,7 +1490,31 @@ class RedstoneEngine {
         blockFacings.remove(fromKey)?.let { blockFacings[toKey] = it }
     }
 
+    private fun updateTrackedBlockSets(key: Long, oldBlock: BlockType, newBlock: BlockType) {
+        if (oldBlock == BlockType.REDSTONE_BLOCK && newBlock != BlockType.REDSTONE_BLOCK) {
+            redstoneBlocks.remove(key)
+        } else if (newBlock == BlockType.REDSTONE_BLOCK) {
+            redstoneBlocks.add(key)
+        }
+
+        val wasLamp = oldBlock == BlockType.REDSTONE_LAMP || oldBlock == BlockType.REDSTONE_LAMP_ON
+        val isLamp = newBlock == BlockType.REDSTONE_LAMP || newBlock == BlockType.REDSTONE_LAMP_ON
+        if (wasLamp && !isLamp) {
+            redstoneLamps.remove(key)
+        } else if (isLamp) {
+            redstoneLamps.add(key)
+        }
+
+        if (oldBlock == BlockType.TNT && newBlock != BlockType.TNT) {
+            tntBlocks.remove(key)
+        } else if (newBlock == BlockType.TNT) {
+            tntBlocks.add(key)
+        }
+    }
+
     private fun setWorldBlockInternal(world: VoxelWorld, x: Int, y: Int, z: Int, block: BlockType) {
+        val old = world.getBlock(x, y, z)
+        updateTrackedBlockSets(pack(x, y, z), old, block)
         suppressBlockCallback = true
         try {
             world.setBlock(x, y, z, block)
@@ -1485,8 +1523,10 @@ class RedstoneEngine {
         }
     }
 
-    private fun markChunkDirtyAt(world: VoxelWorld, x: Int, z: Int) {
-        world.markLightingDirtyAt(x, z)
+    private fun markChunkDirtyAt(world: VoxelWorld, x: Int, z: Int, lightChanged: Boolean = false) {
+        if (lightChanged) {
+            world.markBlockLightingDirty()
+        }
         val cx = floor(x / 16.0).toInt()
         val cz = floor(z / 16.0).toInt()
         world.getChunk(cx, cz)?.isDirty = true

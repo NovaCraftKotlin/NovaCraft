@@ -165,11 +165,15 @@ class PlayerModelRenderer {
                 }
                 heldBlockBuffer?.let { blockBuf ->
                     GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, blockTextureId)
-                    if (heldBlock.isSword || heldBlock.isPickaxe) {
+                    if (heldBlock.isPickaxe) {
+                        Matrix.translateM(partMatrix, 0, -0.01f, -6.5f * P, 4.6f * P)
+                        Matrix.rotateM(partMatrix, 0, -90f, 0f, 1f, 0f)
+                        Matrix.rotateM(partMatrix, 0, -12f, 0f, 0f, 1f)
+                        Matrix.rotateM(partMatrix, 0, 8f, 1f, 0f, 0f)
+                    } else if (heldBlock.isSword) {
                         Matrix.translateM(partMatrix, 0, -0.01f, -6.2f * P, 4.2f * P)
-                        Matrix.rotateM(partMatrix, 0, 52f, 1f, 0f, 0f)
-                        Matrix.rotateM(partMatrix, 0, -88f, 0f, 1f, 0f)
-                        Matrix.rotateM(partMatrix, 0, -15f, 0f, 0f, 1f)
+                        Matrix.rotateM(partMatrix, 0, -90f, 0f, 1f, 0f)
+                        Matrix.rotateM(partMatrix, 0, -4f, 0f, 0f, 1f)
                     } else {
                         Matrix.translateM(partMatrix, 0, -0.01f, -5.8f * P, 3.0f * P)
                         Matrix.rotateM(partMatrix, 0, 20f, 1f, 0f, 0f)

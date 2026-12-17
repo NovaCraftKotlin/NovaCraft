@@ -1037,10 +1037,12 @@ class GameRenderer(
         // ---------------- PASS 4: FIRST-PERSON POV HAND / HELD BLOCK OR THIRD-PERSON STEVE ----------------
         if (!panoramaActive) {
             if (cameraPerspective == CameraPerspective.FIRST_PERSON) {
+                val horizSpeedSq = player.velX * player.velX + player.velZ * player.velZ
                 val isMoving = viewBobbingEnabled &&
-                    (player.velX * player.velX + player.velZ * player.velZ) > 0.05f &&
+                    horizSpeedSq > 0.05f &&
                     player.isOnGround && !player.isFlying
-                viewmodelRenderer.update(deltaSec, isMoving)
+                val speedRatio = if (isMoving) (sqrt(horizSpeedSq) / 4.3f).coerceIn(0.65f, 1.45f) else 1.0f
+                viewmodelRenderer.update(deltaSec, isMoving, speedRatio)
                 viewmodelRenderer.render(
                     shader = shader,
                     blockTextureId = textureId,
