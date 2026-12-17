@@ -334,28 +334,4 @@ class ParticleSystem {
         GLES20.glDisableVertexAttribArray(shader.aTexCoordLoc)
         GLES20.glDisableVertexAttribArray(shader.aAOLoc)
     }
-
-    fun renderVulkan(
-        vpMatrix: FloatArray,
-        camX: Float, camY: Float, camZ: Float,
-        sunDir: FloatArray, sunColor: FloatArray, ambColor: FloatArray,
-        skyIntensity: Float, fogColor: FloatArray, fogEnd: Float,
-        skyLightNorm: Float = 1.0f, blockLightNorm: Float = 0.0f
-    ) {
-        if (activeVertexCount <= 0) return
-        VulkanBridge.bindPipeline(VulkanBridge.PIPE_ENTITY_OPAQUE)
-        VulkanBridge.bindTexture(VulkanBridge.TEX_ATLAS)
-        VulkanBridge.pushSceneUBO(
-            camX, camY, camZ, skyIntensity,
-            sunColor[0], sunColor[1], sunColor[2], fogEnd * 0.4f,
-            ambColor[0], ambColor[1], ambColor[2], fogEnd,
-            fogColor[0], fogColor[1], fogColor[2], 1.0f
-        )
-        VulkanBridge.setPushConstants(
-            vpMatrix,
-            sunDir[0], sunDir[1], sunDir[2], 1.0f,
-            skyLightNorm, blockLightNorm, 0f, 0f
-        )
-        VulkanBridge.drawDynamic(vertexBuffer, activeVertexCount * Chunk.ENTITY_FLOATS_PER_VERTEX, activeVertexCount)
-    }
 }

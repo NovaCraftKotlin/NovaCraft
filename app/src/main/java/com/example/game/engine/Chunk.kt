@@ -86,11 +86,12 @@ class Chunk(val chunkX: Int, val chunkZ: Int) {
     @Volatile
     var meshVersion = 0
 
-    @Volatile
-    var uploadedVulkanEpoch = -1
-
-    @Volatile
-    var uploadedVulkanVersion = -1
+    // OpenGL ES GPU VBO handles & cache invalidation state (GL-thread owned)
+    var opaqueVboId = 0
+    var translucentVboId = 0
+    var uploadedGlEpoch = -1
+    var uploadedGlVersion = -1
+    var uploadedGlSessionId = -1
 
     inline fun getIndex(x: Int, y: Int, z: Int): Int {
         return (y * SIZE_Z + z) * SIZE_X + x

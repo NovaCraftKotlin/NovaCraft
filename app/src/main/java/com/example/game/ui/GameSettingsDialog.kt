@@ -86,7 +86,7 @@ fun GameSettingsDialog(
     onCameraPerspectiveChange: (CameraPerspective) -> Unit,
     graphicsQuality: GraphicsQuality = GraphicsQuality.BALANCED,
     onGraphicsQualityChange: (GraphicsQuality) -> Unit = {},
-    graphicsApiLabel: String = "Vulkan 1.0",
+    graphicsApiLabel: String = "OpenGL ES 3.0",
     onRegenerateWorld: (() -> Unit)? = null,
     onBackToPause: (() -> Unit)? = null,
     onDismiss: () -> Unit
@@ -419,7 +419,7 @@ fun GameSettingsDialog(
                                                     color = McColors.TextMuted
                                                 )
                                                 Text(
-                                                    text = "NovaCraft v1.1.0",
+                                                    text = "NovaCraft v1.1.1",
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     fontFamily = FontFamily.Monospace,

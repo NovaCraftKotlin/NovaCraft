@@ -1,6 +1,8 @@
 package com.example.game.ui
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -44,7 +46,7 @@ import com.example.game.engine.CameraPerspective
 /**
  * MCPE-styled In-Game Pause Menu:
  * - Left column with 3 primary buttons: Resume, Settings, Exit
- * - Right side world & controls info card with zero overflow
+ * - Right side world info + live Player Character showcase
  */
 @Composable
 fun GamePauseDialog(
@@ -52,6 +54,9 @@ fun GamePauseDialog(
     worldType: String,
     worldSeed: Long,
     cameraPerspective: CameraPerspective,
+    playerName: String,
+    skinBitmap: Bitmap,
+    skinRevision: Int,
     onResume: () -> Unit,
     onOpenSettings: () -> Unit,
     onExitToTitle: () -> Unit
@@ -73,17 +78,19 @@ fun GamePauseDialog(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
                 val isCompactWidth = maxWidth < 520.dp
-                val leftColWidth = if (isCompactWidth) 170.dp else 215.dp
+                val leftColWidth = if (isCompactWidth) 168.dp else 210.dp
+                val dollHeight = (maxHeight * 0.48f).coerceIn(104.dp, 168.dp)
+                val dollWidth = dollHeight * 0.56f
 
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .widthIn(max = 780.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        .widthIn(max = 840.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // ==========================================
@@ -149,13 +156,13 @@ fun GamePauseDialog(
                     }
 
                     // ==========================================
-                    // 2. RIGHT SIDE: WORLD SUMMARY CARD
+                    // 2. RIGHT SIDE: WORLD SUMMARY + CHARACTER ON RIGHT
                     // ==========================================
                     MinecraftBeveledPanel(
                         darkTheme = true,
                         borderWidth = 2.dp,
                         bevelWidth = 2.5.dp,
-                        contentPadding = 14.dp,
+                        contentPadding = 12.dp,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
@@ -165,70 +172,100 @@ fun GamePauseDialog(
                                 onClick = {}
                             )
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            // World summary info
+                            Column(
+                                modifier = Modifier
+                                    .weight(1.15f)
+                                    .fillMaxHeight()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    MinecraftInsetBox(
+                                        backgroundColor = Color(0xFF3E4147),
+                                        bevelWidth = 2.dp,
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        IsometricBlockIcon(
+                                            block = if (isFlat) BlockType.BEDROCK else BlockType.GRASS,
+                                            size = 32.dp
+                                        )
+                                    }
+
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        MinecraftShadowText(
+                                            text = worldName,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Black,
+                                            color = Color.White,
+                                            maxLines = 1
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = "${if (isFlat) "Flat" else "Infinite"} • Seed $worldSeed",
+                                            fontSize = 11.sp,
+                                            color = McColors.TextMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
                                 MinecraftInsetBox(
-                                    backgroundColor = Color(0xFF3E4147),
+                                    backgroundColor = McColors.DarkInsetBg,
                                     bevelWidth = 2.dp,
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.size(46.dp)
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    IsometricBlockIcon(
-                                        block = if (isFlat) BlockType.BEDROCK else BlockType.GRASS,
-                                        size = 34.dp
-                                    )
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        PauseInfoRow(label = "Camera", value = cameraPerspective.label)
+                                        PauseInfoRow(label = "Version", value = "NovaCraft v1.1.1")
+                                        PauseInfoRow(label = "Save", value = "Auto-saved on Exit")
+                                    }
                                 }
 
-                                Column(modifier = Modifier.weight(1f)) {
-                                    MinecraftShadowText(
-                                        text = worldName,
-                                        fontSize = 17.sp,
-                                        fontWeight = FontWeight.Black,
-                                        color = Color.White,
-                                        maxLines = 1
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = "${if (isFlat) "Flat" else "Infinite"} • Seed $worldSeed",
-                                        fontSize = 11.sp,
-                                        color = McColors.TextMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                Text(
+                                    text = "Tip: Open Settings to switch between First Person, Third Person Back, and Third Person Front camera styles.",
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 14.sp,
+                                    color = McColors.TextMuted,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
 
-                            MinecraftInsetBox(
-                                backgroundColor = McColors.DarkInsetBg,
-                                bevelWidth = 2.dp,
-                                modifier = Modifier.fillMaxWidth()
+                            // Rightmost Player Character Panel
+                            Column(
+                                modifier = Modifier
+                                    .weight(0.85f)
+                                    .fillMaxHeight()
+                                    .background(Color(0xFF10141C))
+                                    .border(1.5.dp, Color(0xFF3A404D))
+                                    .padding(8.dp)
+                                    .testTag("pause_character_panel"),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    PauseInfoRow(label = "Camera", value = cameraPerspective.label)
-                                    PauseInfoRow(label = "Version", value = "NovaCraft v0.1.0")
-                                    PauseInfoRow(label = "Save", value = "Auto-saved on Exit")
-                                }
+                                MinecraftCharacterPaperDoll(
+                                    skinBitmap = skinBitmap,
+                                    skinRevision = skinRevision,
+                                    width = dollWidth,
+                                    height = dollHeight,
+                                    playerName = playerName,
+                                    animateIdle = true
+                                )
                             }
-
-                            Text(
-                                text = "Tip: Open Settings to switch between First Person, Third Person Back, and Third Person Front camera styles.",
-                                fontSize = 11.sp,
-                                lineHeight = 15.sp,
-                                color = McColors.TextMuted,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
                     }
                 }
@@ -246,7 +283,7 @@ private fun PauseInfoRow(label: String, value: String) {
     ) {
         Text(
             text = label,
-            fontSize = 12.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
             color = McColors.TextMuted,
             maxLines = 1
@@ -254,7 +291,7 @@ private fun PauseInfoRow(label: String, value: String) {
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = value,
-            fontSize = 12.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
             color = McColors.SplashYellow,

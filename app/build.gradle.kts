@@ -10,30 +10,16 @@ plugins {
 
 android {
   namespace = "com.example"
-  ndkVersion = "27.3.13750724"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
     applicationId = "com.aistudio.applet.jebqne"
     minSdk = 24
     targetSdk = 36
-    versionCode = 4
-    versionName = "1.1.0"
-
-    externalNativeBuild {
-      cmake {
-        cppFlags += "-std=c++17"
-      }
-    }
+    versionCode = 5
+    versionName = "1.1.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-  }
-
-  externalNativeBuild {
-    cmake {
-      path = file("src/main/cpp/CMakeLists.txt")
-      version = "3.22.1"
-    }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,

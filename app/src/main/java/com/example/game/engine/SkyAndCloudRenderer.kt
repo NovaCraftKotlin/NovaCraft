@@ -158,22 +158,6 @@ class SkyAndCloudRenderer {
         }
     }
 
-    fun uploadStaticMeshesToVulkan() {
-        ensureGeometryBuffers()
-        starBuffer?.let { buf ->
-            if (starVertexCount > 0) {
-                buf.position(0)
-                VulkanBridge.uploadStaticMesh(VulkanBridge.STATIC_STARS, buf, starVertexCount * 7)
-            }
-        }
-        cloudBuffer?.let { buf ->
-            if (cloudVertexCount > 0) {
-                buf.position(0)
-                VulkanBridge.uploadStaticMesh(VulkanBridge.STATIC_CLOUDS, buf, cloudVertexCount * 7)
-            }
-        }
-    }
-
     fun initialize(useEs3: Boolean) {
         colorProgram = compileWithFallback(
             useEs3,
@@ -327,81 +311,6 @@ class SkyAndCloudRenderer {
         GLES20.glDisable(GLES20.GL_BLEND)
     }
 
-    fun renderSkyBodiesVulkan(
-        vpMatrix: FloatArray,
-        camX: Float, camY: Float, camZ: Float,
-        sunDirX: Float, sunDirY: Float, sunDirZ: Float,
-        timeOfDay: Float
-    ) {
-        ensureGeometryBuffers()
-
-        Matrix.setIdentityM(workMatrix, 0)
-        Matrix.translateM(workMatrix, 0, camX, camY, camZ)
-        Matrix.multiplyMM(modelMvp, 0, vpMatrix, 0, workMatrix, 0)
-
-        val nightAlpha = computeNightFactor(timeOfDay)
-        if (nightAlpha > 0.02f && starVertexCount > 0) {
-            val twinkle = 0.85f + 0.15f * sin(skyTimer * 2.4f)
-            VulkanBridge.bindPipeline(VulkanBridge.PIPE_SKY_COLOR_NO_DEPTH_WRITE)
-            VulkanBridge.setPushConstants(modelMvp, 1f, 1f, 1f, (nightAlpha * twinkle).coerceIn(0f, 1f))
-            VulkanBridge.drawStatic(VulkanBridge.STATIC_STARS, starVertexCount)
-        }
-
-        val len = sqrt(sunDirX * sunDirX + sunDirY * sunDirY + sunDirZ * sunDirZ).coerceAtLeast(0.001f)
-        val sx = sunDirX / len
-        val sy = sunDirY / len
-        val sz = sunDirZ / len
-
-        VulkanBridge.bindPipeline(VulkanBridge.PIPE_SKY_TEX)
-        VulkanBridge.bindTexture(VulkanBridge.TEX_ATLAS)
-
-        if (sy > -0.25f) {
-            val sunAlpha = ((sy + 0.25f) / 0.30f).coerceIn(0f, 1f)
-            val sunTintG = if (sy < 0.25f) 0.82f + 0.18f * (sy / 0.25f).coerceIn(0f, 1f) else 1.0f
-            val sunTintB = if (sy < 0.25f) 0.62f + 0.38f * (sy / 0.25f).coerceIn(0f, 1f) else 1.0f
-            VulkanBridge.setPushConstants(modelMvp, 1.0f, sunTintG, sunTintB, sunAlpha)
-            fillBillboardQuad(sx, sy, sz, 92f, 11.5f, TextureAtlas.getTileUV(TextureAtlas.TILE_SUN))
-            quadBuffer?.let { VulkanBridge.drawDynamic(it, quadData.size, 6) }
-        }
-
-        val mx = -sx; val my = -sy; val mz = -sz
-        if (my > -0.25f) {
-            val moonAlpha = ((my + 0.25f) / 0.30f).coerceIn(0f, 1f)
-            VulkanBridge.setPushConstants(modelMvp, 0.94f, 0.96f, 1.0f, moonAlpha)
-            fillBillboardQuad(mx, my, mz, 92f, 9.5f, TextureAtlas.getTileUV(TextureAtlas.TILE_MOON))
-            quadBuffer?.let { VulkanBridge.drawDynamic(it, quadData.size, 6) }
-        }
-    }
-
-    fun renderCloudsVulkan(
-        vpMatrix: FloatArray,
-        camX: Float, camZ: Float,
-        skyR: Float, skyG: Float, skyB: Float,
-        timeOfDay: Float
-    ) {
-        if (cloudVertexCount <= 0) return
-
-        val tint = computeCloudTint(skyR, skyG, skyB, timeOfDay)
-        val tintR = tint[0]; val tintG = tint[1]; val tintB = tint[2]; val cloudAlpha = tint[3]
-
-        VulkanBridge.bindPipeline(VulkanBridge.PIPE_CLOUDS_COLOR)
-
-        val nearestX = Math.round((camX - cloudDrift) / CLOUD_TILE_SPAN).toFloat() * CLOUD_TILE_SPAN + cloudDrift
-        val nearestZ = Math.round(camZ / CLOUD_TILE_SPAN).toFloat() * CLOUD_TILE_SPAN
-
-        for (tz in -1..0) {
-            for (tx in -1..0) {
-                val offX = nearestX + tx * CLOUD_TILE_SPAN
-                val offZ = nearestZ + tz * CLOUD_TILE_SPAN
-                Matrix.setIdentityM(workMatrix, 0)
-                Matrix.translateM(workMatrix, 0, offX, CLOUD_Y, offZ)
-                Matrix.multiplyMM(modelMvp, 0, vpMatrix, 0, workMatrix, 0)
-                VulkanBridge.setPushConstants(modelMvp, tintR, tintG, tintB, cloudAlpha)
-                VulkanBridge.drawStatic(VulkanBridge.STATIC_CLOUDS, cloudVertexCount)
-            }
-        }
-    }
-
     private fun computeCloudTint(
         skyR: Float,
         skyG: Float,
@@ -421,60 +330,6 @@ class SkyAndCloudRenderer {
         cloudTintScratch[2] = (nightB + (1.00f - nightB) * dayStrength - twilight * 0.04f + skyB * 0.06f).coerceIn(0f, 1f)
         cloudTintScratch[3] = (0.70f + 0.19f * dayStrength).coerceIn(0.68f, 0.90f)
         return cloudTintScratch
-    }
-
-    private fun fillBillboardQuad(
-        dirX: Float, dirY: Float, dirZ: Float,
-        distance: Float,
-        halfSize: Float,
-        uv: FloatArray
-    ) {
-        val buf = quadBuffer ?: return
-        val cx = dirX * distance
-        val cy = dirY * distance
-        val cz = dirZ * distance
-
-        val refX = 0f
-        val refY = if (abs(dirY) > 0.92f) 0f else 1f
-        val refZ = if (abs(dirY) > 0.92f) 1f else 0f
-
-        var rx = refY * dirZ - refZ * dirY
-        var ry = refZ * dirX - refX * dirZ
-        var rz = refX * dirY - refY * dirX
-        val rLen = sqrt(rx * rx + ry * ry + rz * rz).coerceAtLeast(0.001f)
-        rx /= rLen; ry /= rLen; rz /= rLen
-
-        val ux = dirY * rz - dirZ * ry
-        val uy = dirZ * rx - dirX * rz
-        val uz = dirX * ry - dirY * rx
-
-        val ax = rx * halfSize; val ay = ry * halfSize; val az = rz * halfSize
-        val bx = ux * halfSize; val by = uy * halfSize; val bz = uz * halfSize
-
-        val tlX = cx - ax + bx; val tlY = cy - ay + by; val tlZ = cz - az + bz
-        val trX = cx + ax + bx; val trY = cy + ay + by; val trZ = cz + az + bz
-        val brX = cx + ax - bx; val brY = cy + ay - by; val brZ = cz + az - bz
-        val blX = cx - ax - bx; val blY = cy - ay - by; val blZ = cz - az - bz
-
-        val uMin = uv[0]; val vMin = uv[1]
-        val uMax = uv[2]; val vMax = uv[3]
-
-        var i = 0
-        fun putV(x: Float, y: Float, z: Float, u: Float, v: Float) {
-            quadData[i++] = x; quadData[i++] = y; quadData[i++] = z
-            quadData[i++] = u; quadData[i++] = v
-        }
-        putV(tlX, tlY, tlZ, uMin, vMin)
-        putV(blX, blY, blZ, uMin, vMax)
-        putV(brX, brY, brZ, uMax, vMax)
-
-        putV(tlX, tlY, tlZ, uMin, vMin)
-        putV(brX, brY, brZ, uMax, vMax)
-        putV(trX, trY, trZ, uMax, vMin)
-
-        buf.clear()
-        buf.put(quadData)
-        buf.position(0)
     }
 
     private fun computeNightFactor(timeOfDay: Float): Float {

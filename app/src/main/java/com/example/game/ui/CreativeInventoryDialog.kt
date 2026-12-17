@@ -1,5 +1,6 @@
 package com.example.game.ui
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -108,6 +109,8 @@ fun CreativeInventoryDialog(
     hotbarSlots: List<ItemStack>,
     mainInventorySlots: List<ItemStack>,
     selectedHotbarIndex: Int,
+    skinBitmap: Bitmap,
+    skinRevision: Int,
     onSelectHotbarIndex: (Int) -> Unit,
     onAssignBlockToSlot: (Int, BlockType) -> Unit,
     onUpdateInventory: (List<ItemStack>, List<ItemStack>) -> Unit,
@@ -275,7 +278,7 @@ fun CreativeInventoryDialog(
                     BlockType.WOODEN_PICKAXE, BlockType.STONE_PICKAXE, BlockType.GOLDEN_PICKAXE, BlockType.IRON_PICKAXE, BlockType.DIAMOND_PICKAXE,
                     BlockType.WOODEN_SWORD, BlockType.STONE_SWORD, BlockType.GOLDEN_SWORD, BlockType.IRON_SWORD, BlockType.DIAMOND_SWORD,
                     BlockType.FLINT_AND_STEEL,
-                    BlockType.STEAK, BlockType.APPLE
+                    BlockType.APPLE
                 )
             }
             val matchesSearch = searchQuery.isBlank() || block.displayName.contains(searchQuery.trim(), ignoreCase = true)
@@ -309,16 +312,19 @@ fun CreativeInventoryDialog(
         ) {
             BoxWithConstraints(
                 modifier = Modifier
-                    .widthIn(max = 560.dp)
-                    .fillMaxWidth(0.95f)
-                    .fillMaxHeight(0.94f)
+                    .widthIn(max = 900.dp)
+                    .fillMaxWidth(0.97f)
+                    .fillMaxHeight(0.95f)
                     .padding(vertical = 2.dp),
                 contentAlignment = Alignment.Center
             ) {
-                val tabHeight = if (maxHeight < 350.dp) 38.dp else 44.dp
-                // Calculate exact uniform square slot size across all 9 columns + optional trash slot
+                val tabHeight = (maxHeight * 0.13f).coerceIn(38.dp, 54.dp)
+                // Auto-size slots across width & height so Inventory & Catalog fill screens comfortably without clipping
                 val innerPanelWidth = maxWidth - 20.dp
-                val slotSize = ((innerPanelWidth - 36.dp) / 10f).coerceIn(28.dp, 42.dp)
+                val catalogAvailHeight = (maxHeight - tabHeight - 102.dp).coerceAtLeast(120.dp)
+                val slotByWidth = (innerPanelWidth - 36.dp) / 10f
+                val slotByHeight = catalogAvailHeight / 5.4f
+                val slotSize = min(slotByWidth, slotByHeight).coerceIn(30.dp, 58.dp)
                 val gridWidth = slotSize * 9f
 
                 Column(
@@ -525,11 +531,12 @@ fun CreativeInventoryDialog(
                                         .fillMaxWidth()
                                 ) {
                                     val compactInv = maxHeight < 210.dp
-                                    val invSlotSize = min(
-                                        (maxWidth - 20.dp) / 9.5f,
-                                        if (compactInv) 28.dp else 36.dp
-                                    ).coerceIn(25.dp, 38.dp)
-                                    val craftSlotSize = (invSlotSize * 0.96f).coerceIn(25.dp, 36.dp)
+                                    val invSlotByWidth = (maxWidth - 16.dp) / 9.2f
+                                    val invSlotByHeight = (maxHeight - 16.dp) / 5.4f
+                                    val invSlotSize = min(invSlotByWidth, invSlotByHeight).coerceIn(28.dp, 54.dp)
+                                    val craftSlotSize = (invSlotSize * 0.96f).coerceIn(28.dp, 52.dp)
+                                    val dollHeight = (craftSlotSize * 2.15f).coerceIn(58.dp, 148.dp)
+                                    val dollWidth = dollHeight * 0.54f
 
                                     Column(
                                         modifier = Modifier
@@ -538,25 +545,27 @@ fun CreativeInventoryDialog(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.SpaceEvenly
                                     ) {
-                                        // Top Row: Dark Steve Preview Box + 2x2 Crafting
+                                        // Top Row: Dark Character Preview Box + 2x2 Crafting
                                         Row(
                                             modifier = Modifier.width(invSlotSize * 9f),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            // Classic Dark Steve Avatar Box
+                                            // Classic Dark Character Avatar Box
                                             MinecraftInsetBox(
                                                 backgroundColor = Color(0xFF0A0B0E),
                                                 bevelWidth = 1.5.dp,
                                                 contentAlignment = Alignment.Center,
                                                 modifier = Modifier
                                                     .width(invSlotSize * 3.1f)
-                                                    .height(craftSlotSize * 2.25f)
+                                                    .height(craftSlotSize * 2.35f)
                                             ) {
-                                                StevePaperDollAvatar(
-                                                    modifier = Modifier
-                                                        .fillMaxSize()
-                                                        .padding(4.dp)
+                                                MinecraftCharacterPaperDoll(
+                                                    skinBitmap = skinBitmap,
+                                                    skinRevision = skinRevision,
+                                                    width = dollWidth,
+                                                    height = dollHeight,
+                                                    animateIdle = false
                                                 )
                                             }
 
@@ -852,7 +861,8 @@ fun CreativeInventoryDialog(
                 if (currentDrag != null && overlayCoords != null && overlayCoords.isAttached) {
                     val overlayOrigin = overlayCoords.localToRoot(Offset.Zero)
                     val localOffset = currentDrag.rootPosition - overlayOrigin
-                    val previewBoxPx = with(LocalDensity.current) { 40.dp.toPx() }
+                    val dragPreviewDp = 48.dp
+                    val previewBoxPx = with(LocalDensity.current) { dragPreviewDp.toPx() }
                     Box(
                         modifier = Modifier
                             .offset {
@@ -861,10 +871,10 @@ fun CreativeInventoryDialog(
                                     (localOffset.y - previewBoxPx / 2f).roundToInt()
                                 )
                             }
-                            .size(40.dp),
+                            .size(dragPreviewDp),
                         contentAlignment = Alignment.Center
                     ) {
-                        IsometricBlockIcon(block = currentDrag.block, size = 36.dp)
+                        IsometricBlockIcon(block = currentDrag.block, size = 42.dp)
                     }
                 }
             }
@@ -924,7 +934,7 @@ private fun MinecraftTopTab(
     ) {
         IsometricBlockIcon(
             block = group.iconBlock,
-            size = if (selected) 24.dp else 20.dp
+            size = if (selected) (height * 0.56f).coerceIn(22.dp, 30.dp) else (height * 0.46f).coerceIn(18.dp, 26.dp)
         )
     }
 }
@@ -1012,7 +1022,10 @@ private fun CreativeCatalogSlot(
             highlightColor = Color(0xFFE0E0E0),
             modifier = Modifier.fillMaxSize()
         ) {
-            IsometricBlockIcon(block = block, size = 26.dp)
+            IsometricBlockIcon(
+                block = block,
+                size = (slotSize * 0.72f).coerceIn(22.dp, 42.dp)
+            )
         }
     }
 }
@@ -1064,53 +1077,8 @@ private fun MinecraftItemTooltipStrip(
 }
 
 /**
- * Stylized crisp front-facing pixel-art Steve avatar for the black preview box in the Inventory tab.
+ * Craft 2x2 inventory grid panel.
  */
-@Composable
-private fun StevePaperDollAvatar(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val unit = minOf(size.width / 10f, size.height / 18f)
-        val ox = (size.width - unit * 10f) / 2f
-        val oy = (size.height - unit * 18f) / 2f
-
-        fun px(gx: Float, gy: Float, gw: Float, gh: Float, color: Color) {
-            drawRect(
-                color = color,
-                topLeft = Offset(ox + gx * unit, oy + gy * unit),
-                size = Size(gw * unit, gh * unit)
-            )
-        }
-
-        // Hair + Head (4x4 centered at x=3..7, y=0.5..4.5)
-        px(3f, 0.5f, 4f, 4f, Color(0xFFC69473))
-        px(3f, 0.5f, 4f, 1.2f, Color(0xFF47301F)) // hair crown
-        px(3f, 1.5f, 0.6f, 0.7f, Color(0xFF47301F))
-        px(6.4f, 1.5f, 0.6f, 0.7f, Color(0xFF47301F))
-        // Eyes
-        px(3.5f, 2.3f, 0.6f, 0.5f, Color.White)
-        px(4.1f, 2.3f, 0.5f, 0.5f, Color(0xFF3E47B8))
-        px(5.4f, 2.3f, 0.5f, 0.5f, Color(0xFF3E47B8))
-        px(5.9f, 2.3f, 0.6f, 0.5f, Color.White)
-        // Nose & Beard/Mouth
-        px(4.5f, 2.9f, 1f, 0.5f, Color(0xFFA67252))
-        px(4f, 3.6f, 2f, 0.6f, Color(0xFF6B4229))
-
-        // Torso Cyan Shirt (x=3..7, y=4.6..10.8)
-        px(3f, 4.6f, 4f, 6.2f, Color(0xFF00A8AC))
-        px(4.3f, 4.6f, 1.4f, 0.9f, Color(0xFF008B8F)) // neckline collar
-        // Left & Right Arms
-        px(1.1f, 4.6f, 1.8f, 2.1f, Color(0xFF00A8AC))
-        px(1.1f, 6.7f, 1.8f, 4.0f, Color(0xFFC69473))
-        px(7.1f, 4.6f, 1.8f, 2.1f, Color(0xFF00A8AC))
-        px(7.1f, 6.7f, 1.8f, 4.0f, Color(0xFFC69473))
-
-        // Legs (indigo jeans) & Gray Boots
-        px(3f, 10.9f, 1.9f, 5.2f, Color(0xFF3B3EA6))
-        px(5.1f, 10.9f, 1.9f, 5.2f, Color(0xFF343794))
-        px(3f, 16.1f, 1.9f, 1.3f, Color(0xFF5D6068))
-        px(5.1f, 16.1f, 1.9f, 1.3f, Color(0xFF5D6068))
-    }
-}
 
 @Composable
 private fun PersonalCrafting2x2Panel(
@@ -1221,7 +1189,7 @@ private fun PersonalCrafting2x2Panel(
 
             // Craft Output Slot
             val resultStack = matchedRecipe?.result ?: ItemStack.EMPTY
-            val resultSize = (slotSize + 2.dp).coerceAtMost(42.dp)
+            val resultSize = (slotSize + 2.dp).coerceAtMost(56.dp)
             MinecraftSlotFrame(
                 backgroundColor = if (!resultStack.isEmpty) Color(0xFF6B8A68) else McColors.SlotBg,
                 isHighlighted = !resultStack.isEmpty,
@@ -1235,7 +1203,7 @@ private fun PersonalCrafting2x2Panel(
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         IsometricBlockIcon(
                             block = resultStack.type,
-                            size = (resultSize * 0.72f).coerceIn(20.dp, 30.dp)
+                            size = (resultSize * 0.72f).coerceIn(22.dp, 42.dp)
                         )
                         if (resultStack.count > 1) {
                             Text(
@@ -1332,7 +1300,7 @@ private fun DraggableInventorySlot(
     modifier: Modifier = Modifier
 ) {
     var slotCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val iconSize = (slotSize * 0.72f).coerceIn(20.dp, 30.dp)
+    val iconSize = (slotSize * 0.72f).coerceIn(22.dp, 40.dp)
 
     Box(
         modifier = modifier

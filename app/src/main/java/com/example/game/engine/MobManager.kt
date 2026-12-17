@@ -61,7 +61,7 @@ class DroppedItem(
 
 /**
  * Manages living Cow entities (spawning, wandering/fleeing AI, physics, combat, death)
- * and 3D dropped item entities (Steak drops with physics, spinning bobbing, and player pickup).
+ * and 3D dropped item entities (block drops with physics, spinning bobbing, and player pickup).
  */
 class MobManager {
 
@@ -189,7 +189,7 @@ class MobManager {
             cows.removeAll(deadToRemove.toSet())
         }
 
-        // Update dropped steak items & handle player pickup
+        // Update dropped items & handle player pickup
         val collectedOrExpired = ArrayList<DroppedItem>()
         for (item in droppedItems) {
             item.age += dt
@@ -471,7 +471,7 @@ class MobManager {
 
     /**
      * Deals damage to a cow, triggers red hurt flash, knockback, flee panic,
-     * and initiates death + Steak drop when HP reaches 0.
+     * and initiates death when HP reaches 0 (cows drop no steak).
      * Returns true if the hit landed.
      */
     fun hitCow(
@@ -523,12 +523,6 @@ class MobManager {
     private fun spawnCowDeathDrops(cow: CowEntity, particleSystem: ParticleSystem) {
         // Burst dirt/wood brown particles as death poof
         particleSystem.spawnBlockBreak(cow.posX - 0.5f, cow.posY + 0.35f, cow.posZ - 0.5f, BlockType.DIRT)
-
-        // Drop 1..2 Steak items with slight upward pop
-        val count = 1 + rng.nextInt(2)
-        for (i in 0 until count) {
-            spawnDroppedItem(BlockType.STEAK, cow.posX, cow.posY + 0.65f, cow.posZ)
-        }
     }
 
     fun spawnDroppedItem(type: BlockType, x: Float, y: Float, z: Float, count: Int = 1) {

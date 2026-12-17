@@ -373,18 +373,6 @@ enum class BlockType(
         topTex = 58, bottomTex = 58, sideTex = 58,
         uiColor = 0xFF53E2E2
     ),
-    STEAK(
-        id = 35,
-        displayName = "Steak",
-        isSolid = false,
-        isTransparent = true,
-        isFluid = false,
-        lightLevel = 0,
-        topTex = 59, bottomTex = 59, sideTex = 59,
-        uiColor = 0xFF8C4220,
-        isPlaceable = false,
-        isFlatItemIcon = true
-    ),
 
     // ---------------- REDSTONE, MECHANISMS & MINECRAFT ITEMS ----------------
     REDSTONE(
@@ -892,18 +880,16 @@ enum class BlockType(
         }
 
     val isFood: Boolean
-        get() = this == STEAK || this == APPLE
+        get() = this == APPLE
 
     val foodHungerRestore: Int
         get() = when (this) {
-            STEAK -> 8
             APPLE -> 4
             else -> 0
         }
 
     val foodHealthRestore: Float
         get() = when (this) {
-            STEAK -> 4.0f
             APPLE -> 2.0f
             else -> 0f
         }
@@ -987,7 +973,7 @@ enum class BlockType(
     /** Authentic MCPE block hardness destruction time in seconds */
     val breakTimeSec: Float
         get() = when (this) {
-            AIR, STEAK, APPLE,
+            AIR, APPLE,
             STICK, COAL, IRON_INGOT, GOLD_INGOT, DIAMOND,
             WOODEN_PICKAXE, STONE_PICKAXE, GOLDEN_PICKAXE, IRON_PICKAXE, DIAMOND_PICKAXE,
             WOODEN_SWORD, STONE_SWORD, GOLDEN_SWORD, IRON_SWORD, DIAMOND_SWORD,
@@ -1044,7 +1030,7 @@ enum class BlockType(
             WOODEN_PICKAXE, STONE_PICKAXE, GOLDEN_PICKAXE, IRON_PICKAXE, DIAMOND_PICKAXE,
             WOODEN_SWORD, STONE_SWORD, GOLDEN_SWORD, IRON_SWORD, DIAMOND_SWORD,
             FLINT_AND_STEEL,
-            STEAK, APPLE
+            APPLE
         )
 
         /** Default 9 quick-access slots in the mobile hotbar (starts empty) */

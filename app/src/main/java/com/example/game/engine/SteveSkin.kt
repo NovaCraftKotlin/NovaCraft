@@ -18,6 +18,11 @@ object SteveSkin {
 
     @Volatile
     private var cachedBitmap: Bitmap? = null
+
+    @Volatile
+    var skinRevision: Int = 0
+        private set
+
     private val lock = Any()
 
     fun preload() {
@@ -42,12 +47,84 @@ object SteveSkin {
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.GL_TEXTURE_2D.let { target ->
+            GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        }
         GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
         return texId
     }
 
     fun getSkinBitmap(): Bitmap = ensureBitmap()
+
+    /**
+     * Installs a normalized 64x64 custom skin bitmap and increments [skinRevision]
+     * so both OpenGL ES textures and Compose previews refresh immediately.
+     */
+    fun setCustomSkin(source: Bitmap): Boolean {
+        val normalized = normalizeSkinBitmap(source) ?: return false
+        synchronized(lock) {
+            cachedBitmap = normalized
+            skinRevision++
+        }
+        return true
+    }
+
+    /**
+     * Restores the built-in classic Steve skin texture.
+     */
+    fun resetToDefault() {
+        synchronized(lock) {
+            cachedBitmap = buildSteveBitmap()
+            skinRevision++
+        }
+    }
+
+    /**
+     * Normalizes standard Minecraft skins (64x64, HD square 128x128+, or legacy 64x32)
+     * into a crisp ARGB_8888 64x64 skin texture.
+     */
+    fun normalizeSkinBitmap(source: Bitmap): Bitmap? {
+        val w = source.width
+        val h = source.height
+        if (w <= 0 || h <= 0) return null
+
+        val isLegacy2To1 = (w == h * 2)
+        val isSquare = (w == h)
+        if (!isLegacy2To1 && !isSquare) return null
+
+        return if (isLegacy2To1) {
+            val scaledLegacy = if (w == 64 && h == 32) {
+                source.copy(Bitmap.Config.ARGB_8888, false)
+            } else {
+                Bitmap.createScaledBitmap(source, 64, 32, false)
+            }
+            val upgraded = Bitmap.createBitmap(SKIN_SIZE, SKIN_SIZE, Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(upgraded)
+            canvas.drawBitmap(scaledLegacy, 0f, 0f, null)
+
+            // Upgrade 64x32 -> 64x64 by mirroring right leg & right arm into left leg & left arm
+            val srcLeg = android.graphics.Rect(0, 16, 16, 32)
+            val dstLeftLeg = android.graphics.Rect(16, 48, 32, 64)
+            canvas.drawBitmap(scaledLegacy, srcLeg, dstLeftLeg, null)
+
+            val srcArm = android.graphics.Rect(40, 16, 56, 32)
+            val dstLeftArm = android.graphics.Rect(32, 48, 48, 64)
+            canvas.drawBitmap(scaledLegacy, srcArm, dstLeftArm, null)
+
+            if (scaledLegacy !== source) scaledLegacy.recycle()
+            upgraded
+        } else {
+            if (w == SKIN_SIZE && h == SKIN_SIZE) {
+                if (source.config == Bitmap.Config.ARGB_8888 && !source.isMutable) {
+                    source
+                } else {
+                    source.copy(Bitmap.Config.ARGB_8888, false)
+                }
+            } else {
+                Bitmap.createScaledBitmap(source, SKIN_SIZE, SKIN_SIZE, false)
+            }
+        }
+    }
 
     /**
      * Returns UV rect [uMin, vMin, uMax, vMax] for a pixel rectangle (px, py, pw, ph)
@@ -292,33 +369,37 @@ object SteveSkin {
         paintArm(32, 48)
 
         // ============================================================
-        // 4. LEGS (4x12x4) at (0, 16)
+        // 4. RIGHT LEG (4x12x4) at (0, 16) & LEFT LEG at (16, 48)
         // ============================================================
-        // Top hip (4, 16, 4x4)
-        for (y in 0 until 4) {
-            for (x in 0 until 4) {
-                setPx(4 + x, 16 + y, denimShade)
-            }
-        }
-        // Bottom shoe sole (8, 16, 4x4)
-        for (y in 0 until 4) {
-            for (x in 0 until 4) {
-                setPx(8 + x, 16 + y, shoeSole)
-            }
-        }
-        // 4 vertical leg sides (0..15, 20..31)
-        for (y in 0 until 12) {
-            for (x in 0 until 16) {
-                val c = when {
-                    y == 0 -> denimDeep // Waistband
-                    y == 5 && (x % 4 in 1..2) -> denimLight // Knee highlight
-                    y <= 9 -> denimTex(x, y)
-                    y == 10 -> shoeBase // Upper sneaker/boot
-                    else -> shoeDark // Boot heel/sole trim
+        fun paintLeg(baseX: Int, baseY: Int) {
+            // Top hip (baseX+4, baseY, 4x4)
+            for (y in 0 until 4) {
+                for (x in 0 until 4) {
+                    setPx(baseX + 4 + x, baseY + y, denimShade)
                 }
-                setPx(x, 20 + y, c)
+            }
+            // Bottom shoe sole (baseX+8, baseY, 4x4)
+            for (y in 0 until 4) {
+                for (x in 0 until 4) {
+                    setPx(baseX + 8 + x, baseY + y, shoeSole)
+                }
+            }
+            // 4 vertical leg sides
+            for (y in 0 until 12) {
+                for (x in 0 until 16) {
+                    val c = when {
+                        y == 0 -> denimDeep // Waistband
+                        y == 5 && (x % 4 in 1..2) -> denimLight // Knee highlight
+                        y <= 9 -> denimTex(x, y)
+                        y == 10 -> shoeBase // Upper sneaker/boot
+                        else -> shoeDark // Boot heel/sole trim
+                    }
+                    setPx(baseX + x, baseY + 4 + y, c)
+                }
             }
         }
+        paintLeg(0, 16)
+        paintLeg(16, 48)
 
         bmp.setPixels(pixels, 0, SKIN_SIZE, 0, 0, SKIN_SIZE, SKIN_SIZE)
         return bmp

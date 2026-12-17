@@ -2,6 +2,7 @@ package com.example.game.engine
 
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
+import android.opengl.GLUtils
 import android.opengl.Matrix
 import android.os.SystemClock
 import javax.microedition.khronos.egl.EGLConfig
@@ -26,9 +27,9 @@ enum class GraphicsQuality(val label: String, val resolutionScale: Float) {
 }
 
 /**
- * High-performance OpenGL ES 3.0 / 2.0 Renderer for NovaCraft 0.2.0.
- * Handles dual-channel voxel lighting, celestial sky/clouds, exact hitbox outlines/cracks,
- * camera perspectives, and 3D mob/entity rendering.
+ * High-performance OpenGL ES 3.0 / 2.0 VBO Renderer for NovaCraft 1.1.1.
+ * Handles GPU VBO chunk caching, dual-channel voxel lighting, celestial sky/clouds,
+ * exact hitbox outlines/cracks, camera perspectives, and 3D mob/entity rendering.
  */
 class GameRenderer(
     val world: VoxelWorld,
@@ -41,6 +42,9 @@ class GameRenderer(
     private var textureId = 0
     private var steveTextureId = 0
     private var cowTextureId = 0
+    private var glSurfaceSessionId = 0
+    private var uploadedSkinRevision = -1
+    private val vboGenScratch = IntArray(1)
 
     @Volatile var activeGraphicsApi: String = if (useEs3) "OpenGL ES 3.0" else "OpenGL ES 2.0"
 
@@ -203,7 +207,7 @@ class GameRenderer(
             return
         }
 
-        // 3. Holding food (Steak, Apple) & tapping -> play eat animation & crumbs
+        // 3. Holding food (Apple) & tapping -> play eat animation & crumbs
         if (block.isFood) {
             useHeldItemInAir(block)
             return
@@ -312,11 +316,13 @@ class GameRenderer(
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        glSurfaceSessionId++
         shader.initialize(useEs3)
         skyRenderer.initialize(useEs3)
         activeGraphicsApi = shader.activeGlslVersion
         textureId = TextureAtlas.loadTexture()
         steveTextureId = SteveSkin.loadTexture()
+        uploadedSkinRevision = SteveSkin.skinRevision
         cowTextureId = CowSkin.loadTexture()
 
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
@@ -469,58 +475,6 @@ class GameRenderer(
             dx, dy, dz,
             maxDistance = reach
         )
-    }
-
-    private var lastSyncedWorldEpoch = -1
-    private var vulkanAssetsUploaded = false
-
-    fun onVulkanSurfaceCreated(surface: android.view.Surface, width: Int, height: Int): Boolean {
-        val ok = VulkanBridge.initSurface(surface, width.coerceAtLeast(1), height.coerceAtLeast(1))
-        if (!ok) return false
-
-        activeGraphicsApi = VulkanBridge.getDeviceInfo()
-        viewportWidth = width.coerceAtLeast(1)
-        viewportHeight = height.coerceAtLeast(1)
-        currentAspect = viewportWidth.toFloat() / viewportHeight.toFloat()
-        Matrix.perspectiveM(projectionMatrix, 0, fieldOfView, currentAspect, 0.1f, 215.0f)
-
-        if (!vulkanAssetsUploaded) {
-            VulkanBridge.uploadTextureBitmap(VulkanBridge.TEX_ATLAS, TextureAtlas.getAtlasBitmap())
-            VulkanBridge.uploadTextureBitmap(VulkanBridge.TEX_STEVE, SteveSkin.getSkinBitmap())
-            VulkanBridge.uploadTextureBitmap(VulkanBridge.TEX_COW, CowSkin.getSkinBitmap())
-            skyRenderer.uploadStaticMeshesToVulkan()
-            shader.getWireframeBuffer()?.let { wfBuf ->
-                wfBuf.position(0)
-                VulkanBridge.uploadStaticMesh(VulkanBridge.STATIC_WIREFRAME, wfBuf, 24 * 3)
-            }
-            vulkanAssetsUploaded = true
-        }
-
-        lastSyncedWorldEpoch = -1
-        for (c in world.getAllChunks()) {
-            c.uploadedVulkanEpoch = -1
-            c.uploadedVulkanVersion = -1
-        }
-        Matrix.setIdentityM(modelMatrix, 0)
-        lastFrameTimeNanos = System.nanoTime()
-        fpsTimer = SystemClock.uptimeMillis()
-        return true
-    }
-
-    fun onVulkanSurfaceChanged(width: Int, height: Int) {
-        viewportWidth = width.coerceAtLeast(1)
-        viewportHeight = height.coerceAtLeast(1)
-        currentAspect = viewportWidth.toFloat() / viewportHeight.toFloat()
-        Matrix.perspectiveM(projectionMatrix, 0, fieldOfView, currentAspect, 0.1f, 215.0f)
-        VulkanBridge.resizeSurface(viewportWidth, viewportHeight)
-    }
-
-    fun onVulkanSurfaceDestroyed() {
-        for (c in world.getAllChunks()) {
-            c.uploadedVulkanEpoch = -1
-            c.uploadedVulkanVersion = -1
-        }
-        VulkanBridge.destroySurface()
     }
 
     private fun extractFrustumPlanes(m: FloatArray) {
@@ -836,24 +790,26 @@ class GameRenderer(
         val maxRebuildThisFrame = when {
             totalFramesDrawn <= 1L -> 0
             totalFramesDrawn == 2L -> 1
-            else -> 3
+            else -> 2
         }
-        var rebuilt = 0
         if (maxRebuildThisFrame > 0) {
-            val dirtyChunks = world.getAllChunks().filter { it.isDirty }
-            if (dirtyChunks.isNotEmpty()) {
-                val refChunkX = (camX / Chunk.WIDTH).toInt()
-                val refChunkZ = (camZ / Chunk.DEPTH).toInt()
-                val sorted = dirtyChunks.sortedBy { chunk ->
+            val allChunksForRebuild = world.getAllChunks()
+            val refChunkX = (camX / Chunk.WIDTH).toInt()
+            val refChunkZ = (camZ / Chunk.DEPTH).toInt()
+            repeat(maxRebuildThisFrame) {
+                var closestDirty: Chunk? = null
+                var bestDistSq = Int.MAX_VALUE
+                for (chunk in allChunksForRebuild) {
+                    if (!chunk.isDirty) continue
                     val dx = chunk.chunkX - refChunkX
                     val dz = chunk.chunkZ - refChunkZ
-                    dx * dx + dz * dz
+                    val dSq = dx * dx + dz * dz
+                    if (dSq < bestDistSq) {
+                        bestDistSq = dSq
+                        closestDirty = chunk
+                    }
                 }
-                for (chunk in sorted) {
-                    chunk.buildMesh(world)
-                    rebuilt++
-                    if (rebuilt >= maxRebuildThisFrame) break
-                }
+                closestDirty?.buildMesh(world) ?: return@repeat
             }
         }
 
@@ -878,253 +834,14 @@ class GameRenderer(
         )
     }
 
-    fun renderFrameVulkan(): Boolean {
-        val st = stepSimulationAndPrepareFrame()
-        val atm = st.atm
-
-        val epoch = world.worldEpoch
-        if (epoch != lastSyncedWorldEpoch) {
-            VulkanBridge.clearChunkMeshes()
-            lastSyncedWorldEpoch = epoch
-        }
-
-        if (!VulkanBridge.beginFrame(atm.skyR, atm.skyG, atm.skyB)) {
-            return false
-        }
-
-        // Sync only chunks whose version or world epoch actually changed (zero JNI overhead on steady frames)
-        val chunks = world.getAllChunks()
-        for (chunk in chunks) {
-            val ver = chunk.meshVersion
-            if (ver > 0 && (chunk.uploadedVulkanEpoch != epoch || chunk.uploadedVulkanVersion != ver)) {
-                if (!VulkanBridge.hasChunkMeshVersion(chunk.chunkX, chunk.chunkZ, false, ver)) {
-                    VulkanBridge.uploadChunkMesh(
-                        chunk.chunkX, chunk.chunkZ, false, ver,
-                        chunk.opaqueBuffer, chunk.opaqueVertexCount * Chunk.FLOATS_PER_VERTEX
-                    )
-                }
-                if (!VulkanBridge.hasChunkMeshVersion(chunk.chunkX, chunk.chunkZ, true, ver)) {
-                    VulkanBridge.uploadChunkMesh(
-                        chunk.chunkX, chunk.chunkZ, true, ver,
-                        chunk.translucentBuffer, chunk.translucentVertexCount * Chunk.FLOATS_PER_VERTEX
-                    )
-                }
-                chunk.uploadedVulkanEpoch = epoch
-                chunk.uploadedVulkanVersion = ver
-            }
-        }
-
-        updateVisibleChunks(chunks, st.camX, st.camZ)
-
-        // Pass 0: Sky Bodies
-        skyRenderer.renderSkyBodiesVulkan(
-            vpMatrix = mvpMatrix,
-            camX = st.camX,
-            camY = st.camY,
-            camZ = st.camZ,
-            sunDirX = st.sunDirX,
-            sunDirY = st.sunDirY,
-            sunDirZ = st.sunDirZ,
-            timeOfDay = timeOfDay
-        )
-
-        // Pass 1: Opaque Voxels (frustum + distance culled)
-        VulkanBridge.bindPipeline(VulkanBridge.PIPE_VOXEL_OPAQUE)
-        VulkanBridge.bindTexture(VulkanBridge.TEX_ATLAS)
-        VulkanBridge.pushSceneUBO(
-            st.camX, st.camY, st.camZ, atm.skyIntensity,
-            atm.sunR, atm.sunG, atm.sunB, renderDistanceFog * 0.4f,
-            atm.ambR, atm.ambG, atm.ambB, renderDistanceFog,
-            atm.skyR, atm.skyG, atm.skyB, 1.0f
-        )
-        VulkanBridge.setPushConstants(
-            mvpMatrix,
-            st.sunDirX, st.sunDirY, st.sunDirZ, 0.0f
-        )
-        for (i in 0 until visibleChunks.size) {
-            val chunk = visibleChunks[i]
-            if (chunk.opaqueVertexCount > 0) {
-                VulkanBridge.drawChunk(chunk.chunkX, chunk.chunkZ, false)
-            }
-        }
-
-        // Pass 2: Exact Hitbox Cracks & Selection Wireframe
-        if (isMining) {
-            currentMiningHit?.let { target ->
-                val hb = target.hitBox
-                Matrix.translateM(
-                    tempMatrix, 0, mvpMatrix, 0,
-                    target.hitX + hb.minX,
-                    target.hitY + hb.minY,
-                    target.hitZ + hb.minZ
-                )
-                Matrix.scaleM(
-                    tempMatrix, 0,
-                    (hb.maxX - hb.minX).coerceAtLeast(0.05f),
-                    (hb.maxY - hb.minY).coerceAtLeast(0.05f),
-                    (hb.maxZ - hb.minZ).coerceAtLeast(0.05f)
-                )
-                shader.buildBreakingCrackEntityVertices(miningStage)?.let { crackBuf ->
-                    VulkanBridge.bindPipeline(VulkanBridge.PIPE_ENTITY_TRANSLUCENT)
-                    VulkanBridge.bindTexture(VulkanBridge.TEX_ATLAS)
-                    VulkanBridge.pushSceneUBO(
-                        st.camX, st.camY, st.camZ, 1.0f,
-                        0f, 0f, 0f, 9999f,
-                        1f, 1f, 1f, 10000f,
-                        atm.skyR, atm.skyG, atm.skyB, 1.0f
-                    )
-                    VulkanBridge.setPushConstants(
-                        tempMatrix,
-                        0f, 1f, 0f, 1.0f,
-                        1.0f, 0.0f, 0f, 0f
-                    )
-                    VulkanBridge.drawDynamic(crackBuf, 36 * Chunk.ENTITY_FLOATS_PER_VERTEX, 36)
-                }
-
-                VulkanBridge.bindPipeline(VulkanBridge.PIPE_WIREFRAME)
-                VulkanBridge.setPushConstants(tempMatrix, 0.0f, 0.0f, 0.0f, 0.68f)
-                VulkanBridge.drawStatic(VulkanBridge.STATIC_WIREFRAME, 24)
-            }
-        }
-
-        // Pass 2.5: Cow Mobs, Dropped Items, Primed TNT, Particles
-        sunDirScratch[0] = st.sunDirX; sunDirScratch[1] = st.sunDirY; sunDirScratch[2] = st.sunDirZ
-        sunColorScratch[0] = atm.sunR; sunColorScratch[1] = atm.sunG; sunColorScratch[2] = atm.sunB
-        ambColorScratch[0] = atm.ambR; ambColorScratch[1] = atm.ambG; ambColorScratch[2] = atm.ambB
-        fogColorScratch[0] = atm.skyR; fogColorScratch[1] = atm.skyG; fogColorScratch[2] = atm.skyB
-        val sunDirArr = sunDirScratch
-        val sunColorArr = sunColorScratch
-        val ambColorArr = ambColorScratch
-        val fogColorArr = fogColorScratch
-
-        cowModelRenderer.renderCowsVulkan(
-            world = world,
-            cows = mobManager.cows,
-            vpMatrix = mvpMatrix,
-            camX = st.camX,
-            camY = st.camY,
-            camZ = st.camZ,
-            sunDir = sunDirArr,
-            sunColor = sunColorArr,
-            ambColor = ambColorArr,
-            skyIntensity = atm.skyIntensity,
-            fogColor = fogColorArr,
-            fogEnd = renderDistanceFog
-        )
-        cowModelRenderer.renderDroppedItemsVulkan(
-            world = world,
-            items = mobManager.droppedItems,
-            vpMatrix = mvpMatrix,
-            camX = st.camX,
-            camY = st.camY,
-            camZ = st.camZ,
-            sunDir = sunDirArr,
-            sunColor = sunColorArr,
-            ambColor = ambColorArr,
-            skyIntensity = atm.skyIntensity,
-            fogColor = fogColorArr,
-            fogEnd = renderDistanceFog
-        )
-        cowModelRenderer.renderPrimedTntsVulkan(
-            world = world,
-            tnts = world.redstoneEngine.primedTnts,
-            vpMatrix = mvpMatrix,
-            camX = st.camX,
-            camY = st.camY,
-            camZ = st.camZ,
-            sunDir = sunDirArr,
-            sunColor = sunColorArr,
-            ambColor = ambColorArr,
-            skyIntensity = atm.skyIntensity,
-            fogColor = fogColorArr,
-            fogEnd = renderDistanceFog
-        )
-        particleSystem.renderVulkan(
-            vpMatrix = mvpMatrix,
-            camX = st.camX,
-            camY = st.camY,
-            camZ = st.camZ,
-            sunDir = sunDirArr,
-            sunColor = sunColorArr,
-            ambColor = ambColorArr,
-            skyIntensity = atm.skyIntensity,
-            fogColor = fogColorArr,
-            fogEnd = renderDistanceFog,
-            skyLightNorm = st.eyeSkyL,
-            blockLightNorm = st.eyeBlkL
-        )
-
-        // Pass 2.8: Volumetric 3D Clouds
-        skyRenderer.renderCloudsVulkan(
-            vpMatrix = mvpMatrix,
-            camX = st.camX,
-            camZ = st.camZ,
-            skyR = atm.skyR,
-            skyG = atm.skyG,
-            skyB = atm.skyB,
-            timeOfDay = timeOfDay
-        )
-
-        // Pass 3: Translucent Voxels (Water, Glass)
-        VulkanBridge.bindPipeline(VulkanBridge.PIPE_VOXEL_TRANSLUCENT)
-        VulkanBridge.bindTexture(VulkanBridge.TEX_ATLAS)
-        VulkanBridge.pushSceneUBO(
-            st.camX, st.camY, st.camZ, atm.skyIntensity,
-            atm.sunR, atm.sunG, atm.sunB, renderDistanceFog * 0.4f,
-            atm.ambR, atm.ambG, atm.ambB, renderDistanceFog,
-            atm.skyR, atm.skyG, atm.skyB, 0.88f
-        )
-        VulkanBridge.setPushConstants(
-            mvpMatrix,
-            st.sunDirX, st.sunDirY, st.sunDirZ, 0.0f
-        )
-        for (i in 0 until visibleChunks.size) {
-            val chunk = visibleChunks[i]
-            if (chunk.translucentVertexCount > 0) {
-                VulkanBridge.drawChunk(chunk.chunkX, chunk.chunkZ, true)
-            }
-        }
-
-        // Pass 4: First-Person POV Hand / Held Block or Third-Person Steve
-        if (!st.panoramaActive) {
-            if (cameraPerspective == CameraPerspective.FIRST_PERSON) {
-                val isMoving = viewBobbingEnabled &&
-                    (player.velX * player.velX + player.velZ * player.velZ) > 0.05f &&
-                    player.isOnGround && !player.isFlying
-                viewmodelRenderer.update(st.deltaSec, isMoving)
-                viewmodelRenderer.renderVulkan(
-                    heldBlock = currentHeldBlock,
-                    aspect = currentAspect,
-                    sunColor = sunColorArr,
-                    ambColor = ambColorArr,
-                    skyLightNorm = st.eyeSkyL,
-                    blockLightNorm = st.eyeBlkL,
-                    skyIntensity = atm.skyIntensity
-                )
-            } else {
-                playerModelRenderer.renderVulkan(
-                    world = world,
-                    heldBlock = currentHeldBlock,
-                    vpMatrix = mvpMatrix,
-                    player = player,
-                    camX = st.camX,
-                    camY = st.camY,
-                    camZ = st.camZ,
-                    sunDir = sunDirArr,
-                    sunColor = sunColorArr,
-                    ambColor = ambColorArr,
-                    skyIntensity = atm.skyIntensity,
-                    fogColor = fogColorArr,
-                    fogEnd = renderDistanceFog
-                )
-            }
-        }
-
-        VulkanBridge.endFrame()
-        return true
-    }
-
     override fun onDrawFrame(gl: GL10?) {
+        val curSkinRev = SteveSkin.skinRevision
+        if (curSkinRev != uploadedSkinRevision && steveTextureId != 0) {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, steveTextureId)
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, SteveSkin.getSkinBitmap(), 0)
+            uploadedSkinRevision = curSkinRev
+        }
+
         val st = stepSimulationAndPrepareFrame()
         val deltaSec = st.deltaSec
         val panoramaActive = st.panoramaActive
@@ -1185,14 +902,12 @@ class GameRenderer(
         val allChunks = world.getAllChunks()
         updateVisibleChunks(allChunks, camX, camZ)
 
+        val epoch = world.worldEpoch
         for (i in 0 until visibleChunks.size) {
             val chunk = visibleChunks[i]
-            val buf = chunk.opaqueBuffer ?: continue
-            val count = chunk.opaqueVertexCount
-            if (count <= 0) continue
-
-            drawChunkBuffer(buf, count)
+            drawChunkVbo(chunk, translucent = false, worldEpoch = epoch)
         }
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
 
         // ---------------- PASS 2: EXACT HITBOX CRACKS & OUTLINE ----------------
         if (isMining) {
@@ -1313,12 +1028,9 @@ class GameRenderer(
 
         for (i in 0 until visibleChunks.size) {
             val chunk = visibleChunks[i]
-            val buf = chunk.translucentBuffer ?: continue
-            val count = chunk.translucentVertexCount
-            if (count <= 0) continue
-
-            drawChunkBuffer(buf, count)
+            drawChunkVbo(chunk, translucent = true, worldEpoch = epoch)
         }
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
 
         GLES20.glDisable(GLES20.GL_BLEND)
 
@@ -1365,29 +1077,89 @@ class GameRenderer(
         }
     }
 
-    private fun drawChunkBuffer(buffer: java.nio.FloatBuffer, count: Int) {
+    private fun ensureChunkVbosSynced(chunk: Chunk, worldEpoch: Int) {
+        val ver = chunk.meshVersion
+        if (ver <= 0) return
+        if (chunk.uploadedGlSessionId == glSurfaceSessionId &&
+            chunk.uploadedGlEpoch == worldEpoch &&
+            chunk.uploadedGlVersion == ver
+        ) {
+            return
+        }
+
+        if (chunk.uploadedGlSessionId != glSurfaceSessionId) {
+            chunk.opaqueVboId = 0
+            chunk.translucentVboId = 0
+        }
+
+        val opqBuf = chunk.opaqueBuffer
+        if (opqBuf != null && chunk.opaqueVertexCount > 0) {
+            if (chunk.opaqueVboId == 0) {
+                GLES20.glGenBuffers(1, vboGenScratch, 0)
+                chunk.opaqueVboId = vboGenScratch[0]
+            }
+            if (chunk.opaqueVboId != 0) {
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, chunk.opaqueVboId)
+                opqBuf.position(0)
+                GLES20.glBufferData(
+                    GLES20.GL_ARRAY_BUFFER,
+                    chunk.opaqueVertexCount * Chunk.FLOATS_PER_VERTEX * 4,
+                    opqBuf,
+                    GLES20.GL_STATIC_DRAW
+                )
+            }
+        }
+
+        val trnBuf = chunk.translucentBuffer
+        if (trnBuf != null && chunk.translucentVertexCount > 0) {
+            if (chunk.translucentVboId == 0) {
+                GLES20.glGenBuffers(1, vboGenScratch, 0)
+                chunk.translucentVboId = vboGenScratch[0]
+            }
+            if (chunk.translucentVboId != 0) {
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, chunk.translucentVboId)
+                trnBuf.position(0)
+                GLES20.glBufferData(
+                    GLES20.GL_ARRAY_BUFFER,
+                    chunk.translucentVertexCount * Chunk.FLOATS_PER_VERTEX * 4,
+                    trnBuf,
+                    GLES20.GL_STATIC_DRAW
+                )
+            }
+        }
+
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        chunk.uploadedGlSessionId = glSurfaceSessionId
+        chunk.uploadedGlEpoch = worldEpoch
+        chunk.uploadedGlVersion = ver
+    }
+
+    private fun drawChunkVbo(chunk: Chunk, translucent: Boolean, worldEpoch: Int) {
+        val count = if (translucent) chunk.translucentVertexCount else chunk.opaqueVertexCount
+        if (count <= 0) return
+
+        ensureChunkVbosSynced(chunk, worldEpoch)
+        val vboId = if (translucent) chunk.translucentVboId else chunk.opaqueVboId
+        if (vboId == 0) return
+
         val stride = Chunk.FLOATS_PER_VERTEX * 4 // 11 floats * 4 bytes = 44 bytes
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
 
-        buffer.position(0)
         GLES20.glEnableVertexAttribArray(shader.aPositionLoc)
-        GLES20.glVertexAttribPointer(shader.aPositionLoc, 3, GLES20.GL_FLOAT, false, stride, buffer)
+        GLES20.glVertexAttribPointer(shader.aPositionLoc, 3, GLES20.GL_FLOAT, false, stride, 0)
 
-        buffer.position(3)
         GLES20.glEnableVertexAttribArray(shader.aNormalLoc)
-        GLES20.glVertexAttribPointer(shader.aNormalLoc, 3, GLES20.GL_FLOAT, false, stride, buffer)
+        GLES20.glVertexAttribPointer(shader.aNormalLoc, 3, GLES20.GL_FLOAT, false, stride, 3 * 4)
 
-        buffer.position(6)
         GLES20.glEnableVertexAttribArray(shader.aTexCoordLoc)
-        GLES20.glVertexAttribPointer(shader.aTexCoordLoc, 2, GLES20.GL_FLOAT, false, stride, buffer)
+        GLES20.glVertexAttribPointer(shader.aTexCoordLoc, 2, GLES20.GL_FLOAT, false, stride, 6 * 4)
 
-        buffer.position(8)
         GLES20.glEnableVertexAttribArray(shader.aAOLoc)
-        GLES20.glVertexAttribPointer(shader.aAOLoc, 1, GLES20.GL_FLOAT, false, stride, buffer)
+        GLES20.glVertexAttribPointer(shader.aAOLoc, 1, GLES20.GL_FLOAT, false, stride, 8 * 4)
 
         if (shader.aLightLoc >= 0) {
-            buffer.position(9)
             GLES20.glEnableVertexAttribArray(shader.aLightLoc)
-            GLES20.glVertexAttribPointer(shader.aLightLoc, 2, GLES20.GL_FLOAT, false, stride, buffer)
+            GLES20.glVertexAttribPointer(shader.aLightLoc, 2, GLES20.GL_FLOAT, false, stride, 9 * 4)
         }
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, count)

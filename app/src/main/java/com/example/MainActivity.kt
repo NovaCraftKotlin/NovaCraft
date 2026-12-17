@@ -2,7 +2,6 @@ package com.example
 
 import android.app.ActivityManager
 import android.content.Context
-import android.content.pm.PackageManager
 import android.opengl.GLSurfaceView
 import android.os.Build
 import android.os.Bundle
@@ -44,14 +43,14 @@ import com.example.game.engine.GraphicsQuality
 import com.example.game.engine.InventoryHelper
 import com.example.game.engine.ItemStack
 import com.example.game.engine.Player
+import com.example.game.engine.PlayerProfileManager
 import com.example.game.engine.SteveSkin
 import com.example.game.engine.TextureAtlas
 import com.example.game.engine.VoxelWorld
-import com.example.game.engine.VulkanBridge
-import com.example.game.engine.VulkanGameSurfaceView
 import com.example.game.engine.WorldSaveData
 import com.example.game.engine.WorldSaveManager
 import com.example.game.ui.AstaraSplashScreen
+import com.example.game.ui.ChangeCharacterDialog
 import com.example.game.ui.ChestDialog
 import com.example.game.ui.CraftingTableDialog
 import com.example.game.ui.CreateWorldScreen
@@ -112,21 +111,11 @@ class MainActivity : ComponentActivity() {
             isOnGround = true
         }
 
-        // 3. Detect Vulkan native backend & OpenGL ES 3.0 fallback support
+        // 3. Detect OpenGL ES 3.0 / 2.0 support & initialize VBO renderer
         val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val supportsEs3 = (am?.deviceConfigurationInfo?.reqGlEsVersion ?: 0) >= 0x30000
-        val vulkanFeature = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL) ||
-                packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION)
-        } else {
-            false
-        }
-        val vulkanAvailable = vulkanFeature && VulkanBridge.isAvailable()
 
         renderer = GameRenderer(world, player, useEs3 = supportsEs3)
-        if (vulkanAvailable) {
-            renderer.activeGraphicsApi = VulkanBridge.getDeviceInfo()
-        }
 
         val startupProgress = MutableStateFlow(0.08f)
         val startupStatus = MutableStateFlow("Starting NovaCraft engine...")
@@ -177,9 +166,7 @@ class MainActivity : ComponentActivity() {
                     world = world,
                     player = player,
                     renderer = renderer,
-                    useVulkan = vulkanAvailable,
                     useEs3 = supportsEs3,
-                    vulkanFeature = vulkanFeature,
                     startupProgressFlow = startupProgress,
                     startupStatusFlow = startupStatus,
                     startupReadyFlow = startupReady,
@@ -238,9 +225,7 @@ fun NovaCraftApp(
     world: VoxelWorld,
     player: Player,
     renderer: GameRenderer,
-    useVulkan: Boolean = true,
     useEs3: Boolean = false,
-    vulkanFeature: Boolean = false,
     startupProgressFlow: StateFlow<Float> = MutableStateFlow(1f),
     startupStatusFlow: StateFlow<String> = MutableStateFlow("Ready!"),
     startupReadyFlow: StateFlow<Boolean> = MutableStateFlow(true),
@@ -251,9 +236,14 @@ fun NovaCraftApp(
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
 
-    var activeVulkanMode by remember { mutableStateOf(useVulkan) }
-    var vulkanSurfaceViewRef by remember { mutableStateOf<VulkanGameSurfaceView?>(null) }
     var glSurfaceViewRef by remember { mutableStateOf<GLSurfaceView?>(null) }
+
+    // Player Profile & Custom Skin state
+    val initialProfile = remember(context) { PlayerProfileManager.loadProfile(context) }
+    var playerName by remember { mutableStateOf(initialProfile.playerName) }
+    var hasCustomSkin by remember { mutableStateOf(initialProfile.hasCustomSkin) }
+    var skinRevision by remember { mutableIntStateOf(SteveSkin.skinRevision) }
+    val currentSkinBitmap = remember(skinRevision) { SteveSkin.getSkinBitmap() }
 
     // Screen navigation & Loading states
     var currentScreen by remember { mutableStateOf(AppScreen.SPLASH) }
@@ -277,6 +267,7 @@ fun NovaCraftApp(
     var showInventoryDialog by remember { mutableStateOf(false) }
     var showPauseMenu by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var showChangeCharacterDialog by remember { mutableStateOf(false) }
     var openChestCoord by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
     var openCraftingCoord by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
     var openFurnaceCoord by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
@@ -303,9 +294,8 @@ fun NovaCraftApp(
         }
     }
 
-    LaunchedEffect(graphicsQuality, vulkanSurfaceViewRef, glSurfaceViewRef, activeVulkanMode) {
+    LaunchedEffect(graphicsQuality, glSurfaceViewRef) {
         val scale = graphicsQuality.resolutionScale
-        vulkanSurfaceViewRef?.resolutionScale = scale
         glSurfaceViewRef?.let { gl ->
             val w = gl.width
             val h = gl.height
@@ -355,18 +345,13 @@ fun NovaCraftApp(
         onDispose { onRegisterSaveHook(null) }
     }
 
-    // Sync Vulkan/GLES SurfaceView lifecycle cleanly with the Activity lifecycle
-    DisposableEffect(lifecycleOwner, activeVulkanMode, vulkanSurfaceViewRef, glSurfaceViewRef) {
-        val vkView = vulkanSurfaceViewRef
+    // Sync GLES SurfaceView lifecycle cleanly with the Activity lifecycle
+    DisposableEffect(lifecycleOwner, glSurfaceViewRef) {
         val glView = glSurfaceViewRef
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> {
-                    if (activeVulkanMode) vkView?.onResume() else glView?.onResume()
-                }
-                Lifecycle.Event.ON_PAUSE -> {
-                    if (activeVulkanMode) vkView?.onPause() else glView?.onPause()
-                }
+                Lifecycle.Event.ON_RESUME -> glView?.onResume()
+                Lifecycle.Event.ON_PAUSE -> glView?.onPause()
                 else -> Unit
             }
         }
@@ -470,16 +455,20 @@ fun NovaCraftApp(
         renderer.currentHeldBlock = if (st.isEmpty) BlockType.AIR else st.type
     }
 
-    // Only continuously tick & draw 3D scene when playing a world (Main Menu shows panning screenshot)
-    LaunchedEffect(currentScreen, activeVulkanMode, vulkanSurfaceViewRef, glSurfaceViewRef) {
+    val isAnyBlockingModalOpen = showPauseMenu || showSettingsDialog || showInventoryDialog ||
+        openChestCoord != null || openCraftingCoord != null || showChangeCharacterDialog
+
+    // Only continuously tick & draw 3D scene when actively playing (idle menus/modals throttle GL rendering)
+    LaunchedEffect(currentScreen, isAnyBlockingModalOpen, glSurfaceViewRef) {
         renderer.isPanoramaMode = false
-        if (activeVulkanMode) {
-            vulkanSurfaceViewRef?.renderContinuous = (currentScreen == AppScreen.IN_GAME)
-        } else {
-            glSurfaceViewRef?.renderMode = if (currentScreen == AppScreen.IN_GAME) {
-                GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        glSurfaceViewRef?.let { gl ->
+            if (currentScreen == AppScreen.IN_GAME && !isAnyBlockingModalOpen) {
+                gl.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
             } else {
-                GLSurfaceView.RENDERMODE_WHEN_DIRTY
+                gl.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+                if (currentScreen == AppScreen.IN_GAME) {
+                    gl.requestRender()
+                }
             }
         }
         if (currentScreen != AppScreen.IN_GAME) {
@@ -492,68 +481,47 @@ fun NovaCraftApp(
     }
 
     // Pause simulation when pause menu or modals (except furnace-open so player still sees smelting!)
-    LaunchedEffect(currentScreen, showPauseMenu, showSettingsDialog, showInventoryDialog, openChestCoord, openCraftingCoord) {
-        renderer.isPaused = (currentScreen == AppScreen.IN_GAME) &&
-            (showPauseMenu || showSettingsDialog || showInventoryDialog || openChestCoord != null || openCraftingCoord != null)
+    LaunchedEffect(currentScreen, isAnyBlockingModalOpen) {
+        renderer.isPaused = (currentScreen == AppScreen.IN_GAME) && isAnyBlockingModalOpen
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // ---------------- 1. 3D VULKAN (PRIMARY) OR OPENGL ES SURFACE VIEW ----------------
-        if (activeVulkanMode) {
-            AndroidView(
-                factory = { ctx ->
-                    VulkanGameSurfaceView(
-                        context = ctx,
-                        renderer = renderer,
-                        onVulkanFallback = {
-                            activeVulkanMode = false
-                        }
-                    ).apply {
-                        setZOrderMediaOverlay(false)
-                        resolutionScale = graphicsQuality.resolutionScale
-                        renderContinuous = (currentScreen == AppScreen.IN_GAME)
-                        vulkanSurfaceViewRef = this
+        // ---------------- 1. 3D OPENGL ES VBO SURFACE VIEW ----------------
+        AndroidView(
+            factory = { ctx ->
+                GLSurfaceView(ctx).apply {
+                    setEGLContextClientVersion(if (useEs3) 3 else 2)
+                    preserveEGLContextOnPause = true
+                    setZOrderMediaOverlay(false)
+                    setRenderer(renderer)
+                    renderMode = if (currentScreen == AppScreen.IN_GAME && !isAnyBlockingModalOpen) {
+                        GLSurfaceView.RENDERMODE_CONTINUOUSLY
+                    } else {
+                        GLSurfaceView.RENDERMODE_WHEN_DIRTY
                     }
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            AndroidView(
-                factory = { ctx ->
-                    GLSurfaceView(ctx).apply {
-                        setEGLContextClientVersion(if (useEs3) 3 else 2)
-                        preserveEGLContextOnPause = true
-                        setZOrderMediaOverlay(false)
-                        setRenderer(renderer)
-                        renderMode = if (currentScreen == AppScreen.IN_GAME) {
-                            GLSurfaceView.RENDERMODE_CONTINUOUSLY
-                        } else {
-                            GLSurfaceView.RENDERMODE_WHEN_DIRTY
-                        }
-                        addOnLayoutChangeListener { v, left, top, right, bottom, _, _, _, _ ->
-                            val w = right - left
-                            val h = bottom - top
-                            if (w > 0 && h > 0) {
-                                renderer.touchViewWidth = w
-                                renderer.touchViewHeight = h
-                                val scale = graphicsQuality.resolutionScale
-                                val holder = (v as GLSurfaceView).holder
-                                if (scale >= 0.99f) {
-                                    holder.setSizeFromLayout()
-                                } else {
-                                    holder.setFixedSize(
-                                        (w * scale).toInt().coerceAtLeast(320),
-                                        (h * scale).toInt().coerceAtLeast(240)
-                                    )
-                                }
+                    addOnLayoutChangeListener { v, left, top, right, bottom, _, _, _, _ ->
+                        val w = right - left
+                        val h = bottom - top
+                        if (w > 0 && h > 0) {
+                            renderer.touchViewWidth = w
+                            renderer.touchViewHeight = h
+                            val scale = graphicsQuality.resolutionScale
+                            val holder = (v as GLSurfaceView).holder
+                            if (scale >= 0.99f) {
+                                holder.setSizeFromLayout()
+                            } else {
+                                holder.setFixedSize(
+                                    (w * scale).toInt().coerceAtLeast(320),
+                                    (h * scale).toInt().coerceAtLeast(240)
+                                )
                             }
                         }
-                        glSurfaceViewRef = this
                     }
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+                    glSurfaceViewRef = this
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
 
         // ---------------- 2. TOP-LEVEL SCREEN NAVIGATION ----------------
         when (currentScreen) {
@@ -566,8 +534,14 @@ fun NovaCraftApp(
 
             AppScreen.MAIN_MENU -> {
                 MainMenuScreen(
+                    playerName = playerName,
+                    skinBitmap = currentSkinBitmap,
+                    skinRevision = skinRevision,
                     onPlayGame = {
                         currentScreen = AppScreen.WORLDS
+                    },
+                    onChangeCharacter = {
+                        showChangeCharacterDialog = true
                     },
                     onOpenSettings = {
                         showSettingsDialog = true
@@ -718,6 +692,8 @@ fun NovaCraftApp(
                         hotbarSlots = hotbarSlots,
                         mainInventorySlots = mainInventorySlots,
                         selectedHotbarIndex = selectedSlotIndex,
+                        skinBitmap = currentSkinBitmap,
+                        skinRevision = skinRevision,
                         onSelectHotbarIndex = { slotIdx ->
                             selectedSlotIndex = slotIdx
                             val st = hotbarSlots.getOrElse(slotIdx) { ItemStack.EMPTY }
@@ -815,7 +791,7 @@ fun NovaCraftApp(
             }
         }
 
-        // ---------------- 3. IN-GAME PAUSE MENU (3 LEFT BUTTONS: RESUME, SETTINGS, EXIT) ----------------
+        // ---------------- 3. IN-GAME PAUSE MENU (3 LEFT BUTTONS + RIGHT PLAYER CHARACTER) ----------------
         if (currentScreen == AppScreen.IN_GAME && showPauseMenu) {
             val worldMeta = activeWorldData?.metadata
             GamePauseDialog(
@@ -823,6 +799,9 @@ fun NovaCraftApp(
                 worldType = worldMeta?.type ?: "infinite",
                 worldSeed = worldMeta?.seed ?: 0L,
                 cameraPerspective = cameraPerspective,
+                playerName = playerName,
+                skinBitmap = currentSkinBitmap,
+                skinRevision = skinRevision,
                 onResume = { showPauseMenu = false },
                 onOpenSettings = {
                     showPauseMenu = false
@@ -880,13 +859,7 @@ fun NovaCraftApp(
                 onGraphicsQualityChange = { quality ->
                     graphicsQuality = quality
                 },
-                graphicsApiLabel = "${renderer.activeGraphicsApi} (${
-                    when {
-                        activeVulkanMode -> "Vulkan native"
-                        vulkanFeature -> "GLES fallback"
-                        else -> "GLES hardware"
-                    }
-                })",
+                graphicsApiLabel = renderer.activeGraphicsApi,
                 onRegenerateWorld = if (currentScreen == AppScreen.IN_GAME) {
                     {
                         if (worldLoadMode == null) {
@@ -930,7 +903,29 @@ fun NovaCraftApp(
             )
         }
 
-        // ---------------- 5. WORLD GENERATING / LOADING SCREEN OVERLAY ----------------
+        // ---------------- 5. CHANGE CHARACTER & SKIN UPLOAD MODAL ----------------
+        if (showChangeCharacterDialog) {
+            ChangeCharacterDialog(
+                playerName = playerName,
+                skinBitmap = currentSkinBitmap,
+                skinRevision = skinRevision,
+                hasCustomSkin = hasCustomSkin,
+                onNameSaved = { savedName ->
+                    playerName = savedName
+                },
+                onSkinImported = {
+                    hasCustomSkin = true
+                    skinRevision = SteveSkin.skinRevision
+                },
+                onSkinReset = {
+                    hasCustomSkin = false
+                    skinRevision = SteveSkin.skinRevision
+                },
+                onDismiss = { showChangeCharacterDialog = false }
+            )
+        }
+
+        // ---------------- 6. WORLD GENERATING / LOADING SCREEN OVERLAY ----------------
         worldLoadMode?.let { mode ->
             WorldLoadingScreen(
                 mode = mode,

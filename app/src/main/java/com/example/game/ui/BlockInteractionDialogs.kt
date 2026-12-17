@@ -66,7 +66,7 @@ fun ItemSlotCell(
     modifier: Modifier = Modifier
 ) {
     val borderColor = if (isSelected) highlightColor else McColors.SlotShadow
-    val iconSize = (slotSize * 0.72f).coerceIn(18.dp, 34.dp)
+    val iconSize = (slotSize * 0.72f).coerceIn(18.dp, 42.dp)
 
     Box(
         modifier = modifier
@@ -232,7 +232,7 @@ fun ChestDialog(
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val gap = 3.dp
                     val rawSlot = min((maxWidth - gap * 8) / 9f, (maxHeight - 88.dp) / 7f)
-                    val slotSize = rawSlot.coerceIn(24.dp, 42.dp)
+                    val slotSize = rawSlot.coerceIn(26.dp, 56.dp)
 
                     Column(
                         modifier = Modifier.fillMaxSize(),
@@ -624,7 +624,7 @@ fun CraftingTableDialog(
                         ) {
                             val gap = 3.dp
                             val rawSlot = min((maxWidth - gap * 8) / 9f, (maxHeight - 78.dp) / 7f)
-                            val slotSize = rawSlot.coerceIn(24.dp, 38.dp)
+                            val slotSize = rawSlot.coerceIn(26.dp, 52.dp)
 
                             Column(
                                 modifier = Modifier
@@ -887,7 +887,7 @@ fun FurnaceDialog(
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val gap = 3.dp
                     val rawSlot = min((maxWidth - gap * 8) / 9f, (maxHeight - 88.dp) / 7f)
-                    val slotSize = rawSlot.coerceIn(24.dp, 40.dp)
+                    val slotSize = rawSlot.coerceIn(26.dp, 54.dp)
 
                     Column(
                         modifier = Modifier.fillMaxSize(),

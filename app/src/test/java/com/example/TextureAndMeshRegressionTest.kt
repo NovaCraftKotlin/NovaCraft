@@ -2,15 +2,17 @@ package com.example
 
 import com.example.game.engine.BlockType
 import com.example.game.engine.Chunk
+import com.example.game.engine.CowEntity
 import com.example.game.engine.CraftingRecipes
 import com.example.game.engine.ExtrudedItemMesh
 import com.example.game.engine.InventoryHelper
 import com.example.game.engine.ItemStack
+import com.example.game.engine.MobManager
 import com.example.game.engine.ParticleSystem
 import com.example.game.engine.Player
+import com.example.game.engine.PlayerProfileManager
 import com.example.game.engine.TextureAtlas
 import com.example.game.engine.VoxelWorld
-import com.example.game.engine.VulkanBridge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -74,7 +76,6 @@ class TextureAndMeshRegressionTest {
             BlockType.WOODEN_SWORD,
             BlockType.IRON_SWORD,
             BlockType.DIAMOND_SWORD,
-            BlockType.STEAK,
             BlockType.APPLE
         )
         for (item in items) {
@@ -122,7 +123,8 @@ class TextureAndMeshRegressionTest {
         assertEquals(10f, player.yaw, 0.01f)
         assertEquals(89f, player.pitch, 0.01f)
         assertTrue(BlockType.APPLE.isFood)
-        assertTrue(BlockType.STEAK.isFood)
+        assertTrue("Steak must be removed", BlockType.values().none { it.name == "STEAK" })
+        assertTrue("Creative inventory must not contain STEAK", BlockType.CREATIVE_INVENTORY.none { it.name == "STEAK" })
 
         // Tool durability wear & break
         val hotbar = MutableList(9) { ItemStack.EMPTY }
@@ -233,8 +235,31 @@ class TextureAndMeshRegressionTest {
     }
 
     @Test
-    fun vulkanBridge_handles_missing_native_library_in_jvm_safely() {
-        assertFalse(VulkanBridge.isAvailable())
+    fun cows_drop_no_steak_and_chunk_vbo_defaults_clean() {
+        val world = VoxelWorld(seed = 77L, worldType = "flat")
+        val player = Player(0f, world.getTopSolidBlockY(0, 0).toFloat() + 1f, 0f)
+        val mobManager = MobManager()
+        val particles = ParticleSystem()
+        val cow = CowEntity(id = 1, posX = 4f, posY = player.posY, posZ = 4f)
+        mobManager.cows.add(cow)
+
+        val landed = mobManager.hitCow(cow, player.posX, player.posZ, damage = 20f, particleSystem = particles)
+        assertTrue(landed)
+        assertTrue(cow.deathTimer >= 0f)
+        repeat(10) {
+            mobManager.update(0.05f, world, player, particles, allowPickup = true) {}
+        }
+        assertTrue("Dead cow should be removed after death animation", mobManager.cows.isEmpty())
+        assertTrue("Dead cow should not drop steak or any item", mobManager.droppedItems.isEmpty())
+
+        val chunk = world.getChunk(0, 0)!!
+        assertEquals(0, chunk.opaqueVboId)
+        assertEquals(0, chunk.translucentVboId)
+        assertEquals(-1, chunk.uploadedGlEpoch)
+
+        assertEquals("Player1", PlayerProfileManager.sanitizeName("   "))
+        assertEquals("Alex", PlayerProfileManager.sanitizeName(" Alex\n "))
+        assertEquals(PlayerProfileManager.MAX_NAME_LENGTH, PlayerProfileManager.sanitizeName("VeryLongPlayerName12345").length)
     }
 
     @Test
