@@ -1204,7 +1204,7 @@ class GameRenderer(
         val day = AtmosphereValues(
             0.46f, 0.70f, 0.96f,
             0.96f, 0.94f, 0.86f,
-            0.48f, 0.51f, 0.55f,
+            0.53f, 0.52f, 0.51f,
             1.00f
         )
         val sunset = AtmosphereValues(

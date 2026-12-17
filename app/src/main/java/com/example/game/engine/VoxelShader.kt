@@ -52,7 +52,7 @@ class VoxelShader {
                 vec3 blockTerm = vec3(1.06, 0.78, 0.44) * warmCurve;
 
                 // Deep cave minimum ambient floor so pitch-dark caves remain navigable
-                vec3 caveFloor = vec3(0.055, 0.060, 0.080);
+                vec3 caveFloor = vec3(0.064, 0.064, 0.066);
 
                 vec3 combined = max(caveFloor, max(skyTerm, blockTerm) + min(skyTerm, blockTerm) * 0.28);
                 v_Lighting = combined * a_AO;
@@ -118,7 +118,7 @@ class VoxelShader {
 
                 float warmCurve = pow(blockL, 1.25);
                 vec3 blockTerm = vec3(1.06, 0.78, 0.44) * warmCurve;
-                vec3 caveFloor = vec3(0.055, 0.060, 0.080);
+                vec3 caveFloor = vec3(0.064, 0.064, 0.066);
 
                 vec3 combined = max(caveFloor, max(skyTerm, blockTerm) + min(skyTerm, blockTerm) * 0.28);
                 v_Lighting = combined * a_AO;

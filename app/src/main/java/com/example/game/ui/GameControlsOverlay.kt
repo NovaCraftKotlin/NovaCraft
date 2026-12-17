@@ -3,15 +3,19 @@ package com.example.game.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,18 +26,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,7 +41,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -51,7 +53,6 @@ import com.example.game.engine.BlockType
 import com.example.game.engine.GameRenderer
 import com.example.game.engine.ItemStack
 import com.example.game.engine.Player
-import com.example.game.engine.RaycastHit
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -59,14 +60,12 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * Authentic Minecraft Pocket Edition (MCPE) Touch Interface (Update 0.2.5):
+ * Authentic Minecraft Pocket Edition (MCPE) Touch Interface:
  * - NO Crosshair.
- * - NO separate Break and Place buttons.
+ * - NO separate Break and Place buttons or proximity action popups.
  * - Interactive MCPE Hollow Circle that fills from the center during block mining.
- * - Direct block placement on quick tap.
- * - Redesigned square stone Jump button on bottom right.
- * - Bedrock Cross D-Pad on bottom left (center button jump disabled).
- * - Immersive clean top bar (coordinates removed, Bedrock pause button in top right).
+ * - Direct block placement/interaction on quick tap.
+ * - Reliable single-stream gesture handlers so buttons never lock or stick.
  */
 @Composable
 fun GameControlsOverlay(
@@ -84,54 +83,31 @@ fun GameControlsOverlay(
     // Touch circle state and position
     var touchPos by remember { mutableStateOf<Offset?>(null) }
     var isHoldingDown by remember { mutableStateOf(false) }
-    var touchStartTime by remember { mutableLongStateOf(0L) }
     var lastLookPos by remember { mutableStateOf<Offset?>(null) }
     var uiIsMining by remember { mutableStateOf(false) }
     var uiMiningProgress by remember { mutableFloatStateOf(0f) }
 
     val coroutineScope = rememberCoroutineScope()
-    var uiInteractHit by remember { mutableStateOf<RaycastHit?>(null) }
-    var uiInteractLabel by remember { mutableStateOf<String?>(null) }
+    val density = LocalDensity.current
 
-    // Synchronize UI mining state and looked-at interactive prompt with OpenGL renderer
-    androidx.compose.runtime.DisposableEffect(renderer) {
+    val selectedBlock = hotbarSlots.getOrElse(selectedSlotIndex) { ItemStack.EMPTY }.let {
+        if (it.isEmpty) BlockType.AIR else it.type
+    }
+    val latestSelectedBlock by rememberUpdatedState(selectedBlock)
+
+    // Synchronize UI mining state and guarantee all movement/mining inputs clear on exit or dialog open
+    DisposableEffect(renderer, player) {
         renderer.onMiningProgress = { mining, progress ->
             uiIsMining = mining
             uiMiningProgress = progress
         }
         onDispose {
             renderer.onMiningProgress = null
+            renderer.stopMining()
+            player.inputForward = 0f
+            player.inputRight = 0f
+            player.inputJump = false
         }
-    }
-
-    LaunchedEffect(renderer, player) {
-        var lastX = Int.MIN_VALUE
-        var lastY = Int.MIN_VALUE
-        var lastZ = Int.MIN_VALUE
-        var lastBlock: BlockType? = null
-        var lastLabel: String? = null
-        while (true) {
-            val hit = renderer.currentRaycastHit
-            val label = renderer.getInteractionPrompt(hit)
-            val hx = hit?.hitX ?: Int.MIN_VALUE
-            val hy = hit?.hitY ?: Int.MIN_VALUE
-            val hz = hit?.hitZ ?: Int.MIN_VALUE
-            val hb = hit?.block
-            if (hx != lastX || hy != lastY || hz != lastZ || hb != lastBlock || label != lastLabel) {
-                lastX = hx
-                lastY = hy
-                lastZ = hz
-                lastBlock = hb
-                lastLabel = label
-                uiInteractHit = hit
-                uiInteractLabel = label
-            }
-            delay(90L)
-        }
-    }
-
-    val selectedBlock = hotbarSlots.getOrElse(selectedSlotIndex) { ItemStack.EMPTY }.let {
-        if (it.isEmpty) BlockType.AIR else it.type
     }
 
     Box(
@@ -145,78 +121,75 @@ fun GameControlsOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(start = 200.dp, bottom = 80.dp)
-                .pointerInput(sensitivity, invertYAxis, selectedBlock) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val pointerId = down.id
-                            touchStartTime = System.currentTimeMillis()
-                            val initialPos = down.position
-                            touchPos = initialPos
-                            lastLookPos = initialPos
-                            isHoldingDown = true
+                .pointerInput(sensitivity, invertYAxis) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = true)
+                        val pointerId = down.id
+                        val touchStartTime = System.currentTimeMillis()
+                        val initialPos = down.position
+                        var holdingActive = true
+                        touchPos = initialPos
+                        lastLookPos = initialPos
+                        isHoldingDown = true
 
-                            // Calculate screen-space coordinates within the entire SurfaceView
-                            val padStartPx = 200.dp.toPx()
-                            val globalScreenX = initialPos.x + padStartPx
-                            val globalScreenY = initialPos.y
+                        // Calculate screen-space coordinates within the entire SurfaceView
+                        val padStartPx = with(density) { 200.dp.toPx() }
+                        val globalScreenX = initialPos.x + padStartPx
+                        val globalScreenY = initialPos.y
 
-                            // Check if user tapped a Cow mob before raycasting blocks
-                            val hitMobOnDown = renderer.tryHitMobFromScreen(globalScreenX, globalScreenY)
-                            val initialHit = if (!hitMobOnDown) {
-                                renderer.raycastFromScreen(globalScreenX, globalScreenY)
-                            } else {
-                                null
-                            }
-                            val tappedInteractive = initialHit != null && renderer.isInteractiveBlock(initialHit.block)
+                        // Check if user tapped a Cow mob before raycasting blocks
+                        val hitMobOnDown = renderer.tryHitMobFromScreen(globalScreenX, globalScreenY)
+                        val initialHit = if (!hitMobOnDown) {
+                            renderer.raycastFromScreen(globalScreenX, globalScreenY)
+                        } else {
+                            null
+                        }
+                        val tappedInteractive = initialHit != null && renderer.isInteractiveBlock(initialHit.block)
 
-                            var didMine = false
-                            var dragDistanceSq = 0f
+                        var didMine = false
+                        var dragDistanceSq = 0f
+                        val mineSlopPx = with(density) { 12.dp.toPx() }
+                        val mineSlopSq = mineSlopPx * mineSlopPx
+                        val tapSlopPx = with(density) { if (tappedInteractive) 18.dp.toPx() else 14.dp.toPx() }
+                        val tapSlopSq = tapSlopPx * tapSlopPx
 
-                            // Delay mining slightly so quick taps on Doors, Trapdoors, Fence Gates, and Levers
-                            // feel crisp and never flash break cracks before toggling.
-                            var miningJob: Job? = null
-                            if (initialHit != null) {
-                                val mineDelayMs = if (tappedInteractive) 340L else 175L
-                                miningJob = coroutineScope.launch {
-                                    delay(mineDelayMs)
-                                    if (isHoldingDown && dragDistanceSq <= 400f) {
-                                        renderer.startMining(initialHit)
-                                        didMine = true
-                                        uiIsMining = true
-                                        uiMiningProgress = 0f
-                                    }
+                        var miningJob: Job? = null
+                        if (initialHit != null) {
+                            val mineDelayMs = if (tappedInteractive) 340L else 175L
+                            miningJob = coroutineScope.launch {
+                                delay(mineDelayMs)
+                                if (holdingActive && dragDistanceSq <= mineSlopSq) {
+                                    renderer.startMining(initialHit)
+                                    didMine = true
+                                    uiIsMining = true
+                                    uiMiningProgress = 0f
                                 }
                             }
+                        }
 
+                        try {
                             while (true) {
                                 val event = awaitPointerEvent()
-                                val change = event.changes.find { it.id == pointerId } ?: break
+                                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
                                 if (!change.pressed) {
+                                    holdingActive = false
                                     miningJob?.cancel()
                                     val elapsed = System.currentTimeMillis() - touchStartTime
                                     val tapTimeLimit = if (tappedInteractive) 380L else 255L
-                                    val tapDragLimitSq = if (tappedInteractive) 1444f else 784f
 
-                                    if (!hitMobOnDown && !didMine && elapsed < tapTimeLimit && dragDistanceSq < tapDragLimitSq) {
+                                    if (!hitMobOnDown && !didMine && elapsed < tapTimeLimit && dragDistanceSq < tapSlopSq) {
+                                        val held = latestSelectedBlock
                                         val tapHit = renderer.raycastFromScreen(globalScreenX, globalScreenY)
                                         val effectiveHit = when {
                                             tappedInteractive && (tapHit == null || !renderer.isInteractiveBlock(tapHit.block)) -> initialHit
                                             else -> tapHit
                                         }
                                         if (effectiveHit != null) {
-                                            renderer.placeBlockAt(effectiveHit, selectedBlock)
+                                            renderer.placeBlockAt(effectiveHit, held)
                                         } else {
-                                            renderer.useHeldItemInAir(selectedBlock)
+                                            renderer.useHeldItemInAir(held)
                                         }
                                     }
-
-                                    renderer.stopMining()
-                                    uiIsMining = false
-                                    uiMiningProgress = 0f
-                                    touchPos = null
-                                    isHoldingDown = false
-                                    lastLookPos = null
                                     break
                                 }
 
@@ -230,8 +203,8 @@ fun GameControlsOverlay(
                                 val stepX = currentPos.x - lastP.x
                                 val stepY = currentPos.y - lastP.y
 
-                                // If user drags finger (> 20px), switch to smooth camera look
-                                if (dragDistanceSq > 400f) {
+                                // Switch cleanly to smooth camera look once finger moves beyond mine slop
+                                if (dragDistanceSq > mineSlopSq) {
                                     miningJob?.cancel()
                                     if (didMine) {
                                         renderer.stopMining()
@@ -248,15 +221,23 @@ fun GameControlsOverlay(
 
                                 lastLookPos = currentPos
                             }
+                        } finally {
+                            holdingActive = false
+                            miningJob?.cancel()
+                            renderer.stopMining()
+                            uiIsMining = false
+                            uiMiningProgress = 0f
+                            touchPos = null
+                            isHoldingDown = false
+                            lastLookPos = null
                         }
                     }
                 }
         ) {
-            // ---------------- 2. MCPE HOLLOW BREAKING & LOOK RETICLE CIRCLE (ENLARGED) ----------------
-            // Follows the touch position when touching, swiping to look, or mining/placing
+            // ---------------- 2. MCPE HOLLOW BREAKING & LOOK RETICLE CIRCLE ----------------
             if (isHoldingDown && touchPos != null) {
                 val pos = touchPos!!
-                val circleRadiusPx = 48.dp.value * 2.5f
+                val circleRadiusPx = with(density) { 48.dp.toPx() }
 
                 Box(
                     modifier = Modifier
@@ -314,17 +295,16 @@ fun GameControlsOverlay(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             contentAlignment = Alignment.TopEnd
         ) {
-            // Authentic Minecraft Bedrock Pause Button
             BedrockPauseButton(
                 onClick = onOpenSettings,
                 modifier = Modifier.testTag("open_settings_button")
             )
         }
 
-        // ---------------- 4. BEDROCK SQUARE CROSS D-PAD (CENTER JUMP REMOVED) ----------------
+        // ---------------- 4. BEDROCK SQUARE CROSS D-PAD ----------------
         Box(
             modifier = Modifier
                 .align(Alignment.BottomStart)
@@ -338,33 +318,21 @@ fun GameControlsOverlay(
             )
         }
 
-        // ---------------- 5. REDESIGNED BEDROCK JUMP BUTTON & CONTEXT INTERACT PILL ----------------
-        val actionLabel = uiInteractLabel
-        val actionTarget = uiInteractHit
-        if (actionLabel != null && actionTarget != null) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 56.dp, bottom = 158.dp)
-            ) {
-                BedrockActionPill(
-                    label = actionLabel,
-                    onClick = {
-                        renderer.interactWithHit(actionTarget)
-                        uiInteractLabel = renderer.getInteractionPrompt(actionTarget)
-                    },
-                    modifier = Modifier.testTag("interact_action_button")
-                )
-            }
-        }
-
+        // ---------------- 5. REDESIGNED BEDROCK JUMP BUTTON ----------------
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 68.dp, bottom = 84.dp)
         ) {
             BedrockJumpButton(
-                onClick = { player.inputJump = true },
+                onPressChanged = { pressed ->
+                    if (pressed) {
+                        player.inputJump = true
+                    } else if (player.isFlying) {
+                        player.inputJump = false
+                    }
+                },
+                onAccessibilityClick = { player.inputJump = true },
                 modifier = Modifier.testTag("action_jump")
             )
         }
@@ -402,110 +370,124 @@ fun GameControlsOverlay(
     }
 }
 
-
-
 /**
  * Redesigned Bedrock Jump button:
- * Square stone button with iconic jump chevron arrow.
+ * Responds immediately on press down and resets cleanly in `finally` so it never sticks.
  */
 @Composable
 private fun BedrockJumpButton(
-    onClick: () -> Unit,
+    onPressChanged: (Boolean) -> Unit,
+    onAccessibilityClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var isPressed by remember { mutableStateOf(false) }
+    val latestOnPress by rememberUpdatedState(onPressChanged)
+
+    val outerShadow = if (isPressed) Color(0xFFB8B8B8) else Color(0xFF2A2A2A)
+    val innerHighlight = if (isPressed) Color(0xFF373737) else Color(0xFFB8B8B8)
+    val faceBg = if (isPressed) Color(0xFF6B6B6B) else Color(0xFF8B8B8B)
+
     Box(
         modifier = modifier
             .size(62.dp)
             .clip(RoundedCornerShape(4.dp))
-            .background(Color(0xFF2A2A2A)) // Outer shadow
-            .clickable(onClick = onClick)
+            .background(outerShadow)
+            .semantics {
+                onClick(label = "Jump") {
+                    onAccessibilityClick()
+                    true
+                }
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = true)
+                    val pointerId = down.id
+                    down.consume()
+                    isPressed = true
+                    latestOnPress(true)
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                            change.consume()
+                            if (!change.pressed) break
+                        }
+                    } finally {
+                        isPressed = false
+                        latestOnPress(false)
+                    }
+                }
+            }
             .padding(top = 1.dp, start = 1.dp, end = 3.dp, bottom = 3.dp)
-            .background(Color(0xFFB8B8B8), RoundedCornerShape(3.dp)) // Highlight
+            .background(innerHighlight, RoundedCornerShape(3.dp))
             .padding(top = 2.dp, start = 2.dp, end = 1.5.dp, bottom = 1.5.dp)
-            .background(Color(0xFF8B8B8B), RoundedCornerShape(2.dp)), // Stone surface
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text(
-                text = "▲",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
-            )
-        }
-    }
-}
-
-@Composable
-private fun BedrockActionPill(
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(Color(0xFF232323))
-            .clickable(onClick = onClick)
-            .padding(top = 1.dp, start = 1.dp, end = 3.dp, bottom = 3.dp)
-            .background(Color(0xFFCACACA), RoundedCornerShape(3.dp))
-            .padding(top = 2.dp, start = 2.dp, end = 1.5.dp, bottom = 1.5.dp)
-            .background(Color(0xFF6B7280), RoundedCornerShape(2.dp))
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .background(faceBg, RoundedCornerShape(2.dp)),
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = label,
-            fontSize = 12.sp,
+            text = "▲",
+            fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
-            color = Color.White
+            color = Color.White,
+            modifier = if (isPressed) Modifier.offset(y = 1.dp) else Modifier
         )
     }
 }
 
 /**
- * Authentic Minecraft Bedrock Pause button:
- * Stone square button with 2 white vertical bars.
+ * Authentic Minecraft Bedrock Pause button with guaranteed 48dp touch target.
  */
 @Composable
 private fun BedrockPauseButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val outerColor = if (isPressed) Color(0xFFB8B8B8) else Color(0xFF373737)
+    val highlightColor = if (isPressed) Color(0xFF373737) else Color(0xFFB8B8B8)
+    val faceColor = if (isPressed) Color(0xFF6B6B6B) else Color(0xFF8B8B8B)
+
     Box(
         modifier = modifier
-            .size(38.dp)
-            .clip(RoundedCornerShape(3.dp))
-            .background(Color(0xFF373737))
-            .padding(top = 1.dp, start = 1.dp, end = 2.dp, bottom = 2.dp)
-            .background(Color(0xFFB8B8B8), RoundedCornerShape(2.dp))
-            .padding(top = 2.dp, start = 2.dp, end = 1.dp, bottom = 1.dp)
-            .background(Color(0xFF8B8B8B), RoundedCornerShape(2.dp))
-            .clickable(onClick = onClick),
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            Box(
-                modifier = Modifier
-                    .size(width = 3.5.dp, height = 14.dp)
-                    .background(Color.White)
-            )
-            Box(
-                modifier = Modifier
-                    .size(width = 3.5.dp, height = 14.dp)
-                    .background(Color.White)
-            )
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(outerColor)
+                .padding(top = 1.dp, start = 1.dp, end = 2.dp, bottom = 2.dp)
+                .background(highlightColor, RoundedCornerShape(2.dp))
+                .padding(top = 2.dp, start = 2.dp, end = 1.dp, bottom = 1.dp)
+                .background(faceColor, RoundedCornerShape(2.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 3.5.dp, height = 14.dp)
+                        .background(Color.White)
+                )
+                Box(
+                    modifier = Modifier
+                        .size(width = 3.5.dp, height = 14.dp)
+                        .background(Color.White)
+                )
+            }
         }
     }
 }
 
 /**
  * Authentic Bedrock Cross D-Pad:
- * 5 square stone-beveled buttons.
- * Center button jump is REMOVED per user request (passive center anchor).
+ * Uses a single `awaitEachGesture` stream with guaranteed `finally` reset so controls never stick.
  */
 @Composable
 private fun BedrockCrossDPad(
@@ -513,6 +495,7 @@ private fun BedrockCrossDPad(
 ) {
     val buttonSize = 60.dp
     var activeDirection by remember { mutableStateOf<String?>(null) }
+    val latestOnMove by rememberUpdatedState(onMove)
 
     fun processPosition(offset: Offset, sizePx: Float) {
         val center = sizePx / 2f
@@ -520,10 +503,10 @@ private fun BedrockCrossDPad(
         val dy = offset.y - center
         val dist = sqrt(dx * dx + dy * dy)
 
-        // Center button: passive anchor (jump removed)
-        if (dist < 36f) {
+        // Center deadzone: passive anchor (proportion of D-Pad width -> density independent)
+        if (dist < sizePx * 0.16f) {
             activeDirection = "CENTER"
-            onMove(0f, 0f)
+            latestOnMove(0f, 0f)
             return
         }
 
@@ -532,37 +515,37 @@ private fun BedrockCrossDPad(
         val normalizedAngle = (angleDeg + 360f) % 360f
 
         when (normalizedAngle) {
-            in 337.5f..360f, in 0f..22.5f -> { // Right
+            in 337.5f..360f, in 0f..22.5f -> {
                 activeDirection = "RIGHT"
-                onMove(0f, 1f)
+                latestOnMove(0f, 1f)
             }
-            in 22.5f..67.5f -> { // Down-Right
+            in 22.5f..67.5f -> {
                 activeDirection = "DOWN_RIGHT"
-                onMove(-0.75f, 0.75f)
+                latestOnMove(-0.75f, 0.75f)
             }
-            in 67.5f..112.5f -> { // Down
+            in 67.5f..112.5f -> {
                 activeDirection = "DOWN"
-                onMove(-1f, 0f)
+                latestOnMove(-1f, 0f)
             }
-            in 112.5f..157.5f -> { // Down-Left
+            in 112.5f..157.5f -> {
                 activeDirection = "DOWN_LEFT"
-                onMove(-0.75f, -0.75f)
+                latestOnMove(-0.75f, -0.75f)
             }
-            in 157.5f..202.5f -> { // Left
+            in 157.5f..202.5f -> {
                 activeDirection = "LEFT"
-                onMove(0f, -1f)
+                latestOnMove(0f, -1f)
             }
-            in 202.5f..247.5f -> { // Up-Left
+            in 202.5f..247.5f -> {
                 activeDirection = "UP_LEFT"
-                onMove(0.75f, -0.75f)
+                latestOnMove(0.75f, -0.75f)
             }
-            in 247.5f..292.5f -> { // Up
+            in 247.5f..292.5f -> {
                 activeDirection = "UP"
-                onMove(1f, 0f)
+                latestOnMove(1f, 0f)
             }
-            in 292.5f..337.5f -> { // Up-Right
+            in 292.5f..337.5f -> {
                 activeDirection = "UP_RIGHT"
-                onMove(0.75f, 0.75f)
+                latestOnMove(0.75f, 0.75f)
             }
         }
     }
@@ -572,33 +555,24 @@ private fun BedrockCrossDPad(
             .size(buttonSize * 3)
             .testTag("virtual_joystick")
             .pointerInput(Unit) {
-                detectDragGestures(
-                    onDragStart = { offset ->
-                        processPosition(offset, size.width.toFloat())
-                    },
-                    onDrag = { change, _ ->
-                        change.consume()
-                        processPosition(change.position, size.width.toFloat())
-                    },
-                    onDragEnd = {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = true)
+                    val pointerId = down.id
+                    down.consume()
+                    try {
+                        processPosition(down.position, size.width.toFloat())
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                            change.consume()
+                            if (!change.pressed) break
+                            processPosition(change.position, size.width.toFloat())
+                        }
+                    } finally {
                         activeDirection = null
-                        onMove(0f, 0f)
-                    },
-                    onDragCancel = {
-                        activeDirection = null
-                        onMove(0f, 0f)
+                        latestOnMove(0f, 0f)
                     }
-                )
-            }
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = { offset ->
-                        processPosition(offset, size.width.toFloat())
-                        tryAwaitRelease()
-                        activeDirection = null
-                        onMove(0f, 0f)
-                    }
-                )
+                }
             },
         contentAlignment = Alignment.Center
     ) {

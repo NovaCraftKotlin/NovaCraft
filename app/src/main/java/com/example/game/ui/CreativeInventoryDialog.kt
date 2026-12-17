@@ -306,30 +306,30 @@ fun CreativeInventoryDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0x9904060B))
+                .background(Color(0x990A0A0C))
                 .safeDrawingPadding(),
             contentAlignment = Alignment.Center
         ) {
             BoxWithConstraints(
                 modifier = Modifier
-                    .widthIn(max = 900.dp)
-                    .fillMaxWidth(0.97f)
-                    .fillMaxHeight(0.95f)
-                    .padding(vertical = 2.dp),
+                    .fillMaxSize()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
-                val tabHeight = (maxHeight * 0.13f).coerceIn(38.dp, 54.dp)
-                // Auto-size slots across width & height so Inventory & Catalog fill screens comfortably without clipping
-                val innerPanelWidth = maxWidth - 20.dp
-                val catalogAvailHeight = (maxHeight - tabHeight - 102.dp).coerceAtLeast(120.dp)
-                val slotByWidth = (innerPanelWidth - 36.dp) / 10f
-                val slotByHeight = catalogAvailHeight / 5.4f
-                val slotSize = min(slotByWidth, slotByHeight).coerceIn(30.dp, 58.dp)
+                val tabHeight = (maxHeight * 0.125f).coerceIn(36.dp, 50.dp)
+                // Size slots to fill available width/height generously so the 9-column grid fills the GUI cleanly
+                val catalogAndHotbarAvail = (maxHeight - tabHeight - 96.dp).coerceAtLeast(110.dp)
+                val slotByWidth = ((maxWidth - 44.dp) / 10.3f).coerceAtLeast(24.dp)
+                val slotByHeight = (catalogAndHotbarAvail / 3.45f).coerceAtLeast(28.dp)
+                val slotSize = min(slotByWidth, slotByHeight).coerceAtMost(58.dp)
                 val gridWidth = slotSize * 9f
+                val hotbarRowWidth = gridWidth + slotSize + 6.dp
+                val dialogWidth = min(maxWidth, (hotbarRowWidth + 32.dp).coerceAtLeast(310.dp))
 
                 Column(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .width(dialogWidth)
+                        .fillMaxHeight()
                         .testTag("creative_inventory_dialog"),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -414,7 +414,8 @@ fun CreativeInventoryDialog(
                                     fontFamily = FontFamily.Monospace,
                                     color = Color(0xFF3F3F3F),
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 160.dp)
                                 )
 
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -531,11 +532,11 @@ fun CreativeInventoryDialog(
                                         .fillMaxWidth()
                                 ) {
                                     val compactInv = maxHeight < 210.dp
-                                    val invSlotByWidth = (maxWidth - 16.dp) / 9.2f
-                                    val invSlotByHeight = (maxHeight - 16.dp) / 5.4f
-                                    val invSlotSize = min(invSlotByWidth, invSlotByHeight).coerceIn(28.dp, 54.dp)
+                                    val invSlotByWidth = ((maxWidth - 16.dp) / 9.2f).coerceAtLeast(24.dp)
+                                    val invSlotByHeight = ((maxHeight - 12.dp) / 4.3f).coerceAtLeast(28.dp)
+                                    val invSlotSize = min(invSlotByWidth, invSlotByHeight).coerceAtMost(54.dp)
                                     val craftSlotSize = (invSlotSize * 0.96f).coerceIn(28.dp, 52.dp)
-                                    val dollHeight = (craftSlotSize * 2.15f).coerceIn(58.dp, 148.dp)
+                                    val dollHeight = (craftSlotSize * 2.15f).coerceIn(62.dp, 148.dp)
                                     val dollWidth = dollHeight * 0.54f
 
                                     Column(
@@ -736,7 +737,7 @@ fun CreativeInventoryDialog(
                             MinecraftItemTooltipStrip(
                                 block = shownBlock,
                                 activeHotbarSlot = activeSlot,
-                                modifier = Modifier.width(gridWidth + slotSize + 10.dp)
+                                modifier = Modifier.width(hotbarRowWidth)
                             )
 
                             Spacer(modifier = Modifier.height(4.dp))
@@ -1024,7 +1025,7 @@ private fun CreativeCatalogSlot(
         ) {
             IsometricBlockIcon(
                 block = block,
-                size = (slotSize * 0.72f).coerceIn(22.dp, 42.dp)
+                size = (slotSize * 0.74f).coerceIn(20.dp, 46.dp)
             )
         }
     }
@@ -1203,7 +1204,7 @@ private fun PersonalCrafting2x2Panel(
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         IsometricBlockIcon(
                             block = resultStack.type,
-                            size = (resultSize * 0.72f).coerceIn(22.dp, 42.dp)
+                            size = (resultSize * 0.74f).coerceIn(20.dp, 46.dp)
                         )
                         if (resultStack.count > 1) {
                             Text(
@@ -1300,7 +1301,7 @@ private fun DraggableInventorySlot(
     modifier: Modifier = Modifier
 ) {
     var slotCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val iconSize = (slotSize * 0.72f).coerceIn(22.dp, 40.dp)
+    val iconSize = (slotSize * 0.74f).coerceIn(20.dp, 46.dp)
 
     Box(
         modifier = modifier

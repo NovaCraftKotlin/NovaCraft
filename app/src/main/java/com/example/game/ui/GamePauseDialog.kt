@@ -70,7 +70,7 @@ fun GamePauseDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0x9906090F))
+                .background(Color(0x990A0A0C))
                 .safeDrawingPadding()
                 .testTag("game_pause_dialog"),
             contentAlignment = Alignment.Center
@@ -230,7 +230,7 @@ fun GamePauseDialog(
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         PauseInfoRow(label = "Camera", value = cameraPerspective.label)
-                                        PauseInfoRow(label = "Version", value = "NovaCraft v1.1.1")
+                                        PauseInfoRow(label = "Version", value = "NovaCraft v1.1.2")
                                         PauseInfoRow(label = "Save", value = "Auto-saved on Exit")
                                     }
                                 }
@@ -250,8 +250,8 @@ fun GamePauseDialog(
                                 modifier = Modifier
                                     .weight(0.85f)
                                     .fillMaxHeight()
-                                    .background(Color(0xFF10141C))
-                                    .border(1.5.dp, Color(0xFF3A404D))
+                                    .background(Color(0xFF18181A))
+                                    .border(1.5.dp, Color(0xFF3E3F44))
                                     .padding(8.dp)
                                     .testTag("pause_character_panel"),
                                 horizontalAlignment = Alignment.CenterHorizontally,

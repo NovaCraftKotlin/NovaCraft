@@ -22,6 +22,8 @@ class PlayerModelRenderer {
         // Exact Minecraft player scale: 32 skin pixels = 1.80m -> 0.05625m per pixel
         private const val P = 1.8f / 32f
         private const val SWING_DURATION = 0.24f
+        fun computeRelativeCameraPos(camX: Float, camY: Float, camZ: Float, player: Player): FloatArray =
+            floatArrayOf(camX - player.posX, camY - player.posY, camZ - player.posZ)
     }
 
     private val modelMatrix = FloatArray(16)
@@ -98,8 +100,9 @@ class PlayerModelRenderer {
         val swingSin = if (isSwinging) sin(swingProgress * PI.toFloat()) else 0f
         val holdTilt = if (heldBlock != BlockType.AIR) -18f else 0f
 
+        val relCam = computeRelativeCameraPos(camX, camY, camZ, player)
         GLES20.glUseProgram(shader.programId)
-        GLES20.glUniform3f(shader.uCameraPosLoc, camX, camY, camZ)
+        GLES20.glUniform3f(shader.uCameraPosLoc, relCam[0], relCam[1], relCam[2])
         GLES20.glUniform3f(shader.uSunDirLoc, sunDir[0], sunDir[1], sunDir[2])
         GLES20.glUniform3f(shader.uSunColorLoc, sunColor[0], sunColor[1], sunColor[2])
         GLES20.glUniform3f(shader.uAmbientColorLoc, ambColor[0], ambColor[1], ambColor[2])

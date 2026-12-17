@@ -179,8 +179,8 @@ fun ChangeCharacterDialog(
                                 modifier = Modifier
                                     .weight(0.42f)
                                     .fillMaxHeight()
-                                    .background(Color(0xFF141821))
-                                    .border(2.dp, Color(0xFF3D434F))
+                                    .background(Color(0xFF18181A))
+                                    .border(2.dp, Color(0xFF3E3F44))
                                     .padding(10.dp),
                                 contentAlignment = Alignment.Center
                             ) {

@@ -238,11 +238,18 @@ fun NovaCraftApp(
 
     var glSurfaceViewRef by remember { mutableStateOf<GLSurfaceView?>(null) }
 
-    // Player Profile & Custom Skin state
-    val initialProfile = remember(context) { PlayerProfileManager.loadProfile(context) }
-    var playerName by remember { mutableStateOf(initialProfile.playerName) }
-    var hasCustomSkin by remember { mutableStateOf(initialProfile.hasCustomSkin) }
+    // Player Profile & Custom Skin state (loaded off main thread while splash displays)
+    var playerName by remember { mutableStateOf(PlayerProfileManager.DEFAULT_PLAYER_NAME) }
+    var hasCustomSkin by remember { mutableStateOf(false) }
     var skinRevision by remember { mutableIntStateOf(SteveSkin.skinRevision) }
+    LaunchedEffect(context) {
+        val loaded = withContext(Dispatchers.IO) {
+            PlayerProfileManager.loadProfile(context)
+        }
+        playerName = loaded.playerName
+        hasCustomSkin = loaded.hasCustomSkin
+        skinRevision = SteveSkin.skinRevision
+    }
     val currentSkinBitmap = remember(skinRevision) { SteveSkin.getSkinBitmap() }
 
     // Screen navigation & Loading states
@@ -294,6 +301,28 @@ fun NovaCraftApp(
         }
     }
 
+    fun applySurfaceResolutionIfNeeded(gl: GLSurfaceView, width: Int, height: Int, scale: Float) {
+        if (width <= 0 || height <= 0) return
+        val previousApplied = gl.tag as? Pair<*, *>
+        if (scale >= 0.99f) {
+            if (previousApplied != null) {
+                gl.tag = null
+                gl.holder.setSizeFromLayout()
+                gl.requestRender()
+            }
+        } else {
+            val targetSize = Pair(
+                (width * scale).toInt().coerceAtLeast(320),
+                (height * scale).toInt().coerceAtLeast(240)
+            )
+            if (previousApplied != targetSize) {
+                gl.tag = targetSize
+                gl.holder.setFixedSize(targetSize.first, targetSize.second)
+                gl.requestRender()
+            }
+        }
+    }
+
     LaunchedEffect(graphicsQuality, glSurfaceViewRef) {
         val scale = graphicsQuality.resolutionScale
         glSurfaceViewRef?.let { gl ->
@@ -302,13 +331,10 @@ fun NovaCraftApp(
             if (w > 0 && h > 0) {
                 renderer.touchViewWidth = w
                 renderer.touchViewHeight = h
-                if (scale >= 0.99f) {
-                    gl.holder.setSizeFromLayout()
-                } else {
-                    gl.holder.setFixedSize(
-                        (w * scale).toInt().coerceAtLeast(320),
-                        (h * scale).toInt().coerceAtLeast(240)
-                    )
+                gl.post {
+                    if (gl.isAttachedToWindow) {
+                        applySurfaceResolutionIfNeeded(gl, w, h, scale)
+                    }
                 }
             }
         }
@@ -486,42 +512,43 @@ fun NovaCraftApp(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // ---------------- 1. 3D OPENGL ES VBO SURFACE VIEW ----------------
-        AndroidView(
-            factory = { ctx ->
-                GLSurfaceView(ctx).apply {
-                    setEGLContextClientVersion(if (useEs3) 3 else 2)
-                    preserveEGLContextOnPause = true
-                    setZOrderMediaOverlay(false)
-                    setRenderer(renderer)
-                    renderMode = if (currentScreen == AppScreen.IN_GAME && !isAnyBlockingModalOpen) {
-                        GLSurfaceView.RENDERMODE_CONTINUOUSLY
-                    } else {
-                        GLSurfaceView.RENDERMODE_WHEN_DIRTY
-                    }
-                    addOnLayoutChangeListener { v, left, top, right, bottom, _, _, _, _ ->
-                        val w = right - left
-                        val h = bottom - top
-                        if (w > 0 && h > 0) {
-                            renderer.touchViewWidth = w
-                            renderer.touchViewHeight = h
-                            val scale = graphicsQuality.resolutionScale
-                            val holder = (v as GLSurfaceView).holder
-                            if (scale >= 0.99f) {
-                                holder.setSizeFromLayout()
-                            } else {
-                                holder.setFixedSize(
-                                    (w * scale).toInt().coerceAtLeast(320),
-                                    (h * scale).toInt().coerceAtLeast(240)
-                                )
+        // ---------------- 1. 3D OPENGL ES VBO SURFACE VIEW (ACTIVE ONLY IN GAME) ----------------
+        if (currentScreen == AppScreen.IN_GAME) {
+            val latestScale by rememberUpdatedState(graphicsQuality.resolutionScale)
+            AndroidView(
+                factory = { ctx ->
+                    GLSurfaceView(ctx).apply {
+                        setEGLContextClientVersion(if (useEs3) 3 else 2)
+                        preserveEGLContextOnPause = true
+                        setZOrderMediaOverlay(false)
+                        setRenderer(renderer)
+                        renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+                        addOnLayoutChangeListener { v, left, top, right, bottom, _, _, _, _ ->
+                            val w = right - left
+                            val h = bottom - top
+                            if (w > 0 && h > 0) {
+                                renderer.touchViewWidth = w
+                                renderer.touchViewHeight = h
+                                v.post {
+                                    val glView = v as GLSurfaceView
+                                    if (glView.isAttachedToWindow) {
+                                        applySurfaceResolutionIfNeeded(glView, w, h, latestScale)
+                                    }
+                                }
                             }
                         }
+                        glSurfaceViewRef = this
                     }
-                    glSurfaceViewRef = this
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+            DisposableEffect(Unit) {
+                onDispose {
+                    glSurfaceViewRef?.onPause()
+                    glSurfaceViewRef = null
                 }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+            }
+        }
 
         // ---------------- 2. TOP-LEVEL SCREEN NAVIGATION ----------------
         when (currentScreen) {

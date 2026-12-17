@@ -354,7 +354,7 @@ private fun TitlePlaque(
                     .padding(horizontal = 10.dp, vertical = 3.dp)
             ) {
                 MinecraftShadowText(
-                    text = "OPTIMIZATION UPDATE • 1.1.1",
+                    text = "POLISH & UI UPDATE • 1.1.2",
                     fontSize = if (compact) 9.5.sp else 11.sp,
                     fontWeight = FontWeight.ExtraBold,
                     fontFamily = FontFamily.Monospace,
@@ -395,8 +395,8 @@ private fun CharacterMenuCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF141820))
-                    .border(1.5.dp, Color(0xFF495060))
+                    .background(Color(0xFF1F1F22))
+                    .border(1.5.dp, Color(0xFF4A4B50))
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -418,8 +418,8 @@ private fun CharacterMenuCard(
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .fillMaxWidth()
-                    .background(Color(0xFF10131A))
-                    .border(1.5.dp, Color(0xFF333844))
+                    .background(Color(0xFF18181A))
+                    .border(1.5.dp, Color(0xFF3C3D42))
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -455,7 +455,7 @@ private fun VersionFooterTag() {
             .padding(horizontal = 12.dp, vertical = 4.dp)
     ) {
         MinecraftShadowText(
-            text = "NovaCraft v1.1.1",
+            text = "NovaCraft v1.1.2",
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,

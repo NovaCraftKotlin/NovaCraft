@@ -292,5 +292,12 @@ class TextureAndMeshRegressionTest {
         assertEquals(2, secondBuf.remaining())
         assertEquals(9f, secondBuf.get(0), 0.001f)
         assertEquals(8f, secondBuf.get(1), 0.001f)
+
+        // Verify PlayerModelRenderer passes player-relative camera pos (so distant world spawn doesn't coat player in sky fog)
+        val player = Player(0f, 36f, 0f)
+        val relCam = com.example.game.engine.PlayerModelRenderer.computeRelativeCameraPos(0f, 37.6f, -3.5f, player)
+        assertEquals(0f, relCam[0], 0.001f)
+        assertEquals(1.6f, relCam[1], 0.001f)
+        assertEquals(-3.5f, relCam[2], 0.001f)
     }
 }
