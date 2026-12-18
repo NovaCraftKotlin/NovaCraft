@@ -41,6 +41,8 @@ class CowEntity(
     var walkCycle: Float = 0f
     var walkBlend: Float = 0f
     var grazeTimer: Float = 0f
+    var ambientSoundTimer: Float = 3.5f + ((id * 37) % 10) * 1.4f
+    var stepAccum: Float = 0f
 }
 
 class DroppedItem(
@@ -134,6 +136,37 @@ class MobManager {
         return Triple(wx + 0.5f, topY + 1.0f, wz + 0.5f)
     }
 
+    fun spawnCowAt(
+        x: Float,
+        y: Float,
+        z: Float,
+        yaw: Float = rng.nextFloat() * 360f,
+        world: VoxelWorld
+    ): CowEntity? {
+        val bx = floor(x.toDouble()).toInt()
+        val by = floor(y.toDouble()).toInt()
+        val bz = floor(z.toDouble()).toInt()
+        if (by !in 1 until Chunk.HEIGHT - 2) return null
+        if (world.isBlockSolid(bx, by, bz) || world.isBlockSolid(bx, by + 1, bz)) return null
+
+        while (cows.size >= 32) {
+            cows.removeAt(0)
+        }
+        val cow = CowEntity(
+            id = nextEntityId++,
+            posX = x,
+            posY = y,
+            posZ = z,
+            yaw = ((yaw % 360f) + 360f) % 360f
+        ).apply {
+            stateTimer = 1.1f + rng.nextFloat() * 1.8f
+            grazeTimer = rng.nextFloat() * 4f
+            ambientSoundTimer = 1.6f + rng.nextFloat() * 3.5f
+        }
+        cows.add(cow)
+        return cow
+    }
+
     fun update(
         deltaSec: Float,
         world: VoxelWorld,
@@ -181,6 +214,35 @@ class MobManager {
                     spawnCowDeathDrops(cow, particleSystem)
                 }
                 continue
+            }
+
+            if (allowPickup) {
+                cow.ambientSoundTimer -= dt
+                val dx = cow.posX - player.posX
+                val dy = cow.posY - player.posY
+                val dz = cow.posZ - player.posZ
+                val distSq = dx * dx + dy * dy + dz * dz
+
+                if (cow.ambientSoundTimer <= 0f) {
+                    cow.ambientSoundTimer = 8f + rng.nextFloat() * 14f
+                    if (distSq < 22f * 22f) {
+                        val dist = sqrt(distSq)
+                        val vol = (1f - dist / 22f).coerceIn(0.15f, 1.0f)
+                        GameSoundEngine.play(GameSound.COW_SAY, volumeScale = vol)
+                    }
+                }
+
+                if (cow.isOnGround && distSq < 12f * 12f) {
+                    val cSpdSq = cow.velX * cow.velX + cow.velZ * cow.velZ
+                    if (cSpdSq > 0.35f) {
+                        cow.stepAccum += sqrt(cSpdSq) * dt
+                        if (cow.stepAccum >= 1.15f) {
+                            cow.stepAccum = 0f
+                            val vol = (1f - sqrt(distSq) / 12f).coerceIn(0.12f, 0.90f)
+                            GameSoundEngine.play(GameSound.COW_STEP, volumeScale = vol)
+                        }
+                    }
+                }
             }
 
             updateCowAiAndPhysics(cow, dt, world)

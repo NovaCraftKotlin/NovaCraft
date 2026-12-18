@@ -300,6 +300,10 @@ class Chunk(val chunkX: Int, val chunkZ: Int) {
                     val cellEmit = world.getBlockEmission(worldX, y, worldZ, block)
                     val cellBlk = maxOf(blockLight[getIndex(x, y, z)].toInt() and 0xFF, cellEmit) / 15.0f
 
+                    if (world.redstoneEngine.isBlockHiddenByPistonAnim(worldX, y, worldZ)) {
+                        continue
+                    }
+
                     when (block) {
                         BlockType.REDSTONE -> {
                             buildRedstoneWireMesh(opaqueFloats, world, worldX, y, worldZ, wx, wy, wz, cellSky, cellBlk)
@@ -307,6 +311,12 @@ class Chunk(val chunkX: Int, val chunkZ: Int) {
                         }
                         BlockType.REPEATER -> {
                             buildRepeaterMesh(opaqueFloats, world, worldX, y, worldZ, wx, wy, wz, cellSky, cellBlk)
+                            continue
+                        }
+                        BlockType.CHEST -> {
+                            if (!world.containers.shouldRenderChestDynamically(worldX, y, worldZ)) {
+                                buildChestMesh(opaqueFloats, world, worldX, y, worldZ, wx, wy, wz, cellSky, cellBlk)
+                            }
                             continue
                         }
                         BlockType.PISTON, BlockType.STICKY_PISTON -> {
@@ -695,71 +705,162 @@ class Chunk(val chunkX: Int, val chunkZ: Int) {
         val topUV = TextureAtlas.getTileUV(
             if (state.isPowered) TextureAtlas.TILE_REPEATER_TOP_ON else TextureAtlas.TILE_REPEATER_TOP_OFF
         )
+        val sideUV = TextureAtlas.getTileSubUV(TextureAtlas.TILE_REPEATER_SIDE, 0, 12, 16, 4)
+        val bottomUV = TextureAtlas.getTileUV(BlockType.STONE.topTex)
         val torchTile = if (state.isPowered) TextureAtlas.TILE_TORCH_REDSTONE_ON else TextureAtlas.TILE_TORCH_REDSTONE_OFF
-        val nodeCapUV = TextureAtlas.getTileSubUV(torchTile, 6, 0, 4, 4)
+        val torchShaftUV = TextureAtlas.getTileSubUV(torchTile, 6, 4, 4, 10)
+        val torchHeadUV = TextureAtlas.getTileSubUV(torchTile, 6, 0, 4, 4)
 
-        val yPlate = wy + 0.015f
-        val pad = 0.03f
-        val x0 = wx + pad
-        val x1 = wx + 1f - pad
-        val z0 = wz + pad
-        val z1 = wz + 1f - pad
+        val ySlabTop = wy + 0.125f
+        val x0 = wx
+        val x1 = wx + 1f
+        val z0 = wz
+        val z1 = wz + 1f
 
+        // 3D Stone Repeater Slab (0..2/16 high)
         when (state.facing) {
-            BlockFacing.SOUTH -> addQuad(list, x0, yPlate, z0, x1, yPlate, z0, x1, yPlate, z1, x0, yPlate, z1, 0f, 1f, 0f, topUV, 1.0f, skyL, blkL)
-            BlockFacing.NORTH -> addQuad(list, x1, yPlate, z1, x0, yPlate, z1, x0, yPlate, z0, x1, yPlate, z0, 0f, 1f, 0f, topUV, 1.0f, skyL, blkL)
-            BlockFacing.EAST -> addQuad(list, x1, yPlate, z0, x1, yPlate, z1, x0, yPlate, z1, x0, yPlate, z0, 0f, 1f, 0f, topUV, 1.0f, skyL, blkL)
-            else -> addQuad(list, x0, yPlate, z1, x0, yPlate, z0, x1, yPlate, z0, x1, yPlate, z1, 0f, 1f, 0f, topUV, 1.0f, skyL, blkL)
+            BlockFacing.SOUTH -> addQuad(list, x0, ySlabTop, z0, x1, ySlabTop, z0, x1, ySlabTop, z1, x0, ySlabTop, z1, 0f, 1f, 0f, topUV, 1.0f, skyL, blkL)
+            BlockFacing.NORTH -> addQuad(list, x1, ySlabTop, z1, x0, ySlabTop, z1, x0, ySlabTop, z0, x1, ySlabTop, z0, 0f, 1f, 0f, topUV, 1.0f, skyL, blkL)
+            BlockFacing.EAST -> addQuad(list, x1, ySlabTop, z0, x1, ySlabTop, z1, x0, ySlabTop, z1, x0, ySlabTop, z0, 0f, 1f, 0f, topUV, 1.0f, skyL, blkL)
+            else -> addQuad(list, x0, ySlabTop, z1, x0, ySlabTop, z0, x1, ySlabTop, z0, x1, ySlabTop, z1, 0f, 1f, 0f, topUV, 1.0f, skyL, blkL)
         }
+        addQuad(list, x0, wy, z1, x1, wy, z1, x1, wy, z0, x0, wy, z0, 0f, -1f, 0f, bottomUV, 0.58f, skyL, blkL)
+        addQuad(list, x1, ySlabTop, z1, x0, ySlabTop, z1, x0, wy, z1, x1, wy, z1, 0f, 0f, 1f, sideUV, 0.84f, skyL, blkL)
+        addQuad(list, x0, ySlabTop, z0, x1, ySlabTop, z0, x1, wy, z0, x0, wy, z0, 0f, 0f, -1f, sideUV, 0.84f, skyL, blkL)
+        addQuad(list, x1, ySlabTop, z1, x1, ySlabTop, z0, x1, wy, z0, x1, wy, z1, 1f, 0f, 0f, sideUV, 0.72f, skyL, blkL)
+        addQuad(list, x0, ySlabTop, z0, x0, ySlabTop, z1, x0, wy, z1, x0, wy, z0, -1f, 0f, 0f, sideUV, 0.72f, skyL, blkL)
 
-        // Flat 2D ground diode + delay-tick indicator markers
-        val backOffset = 0.06f - (state.delayTicks - 1) * 0.135f
-        val nodePositions = floatArrayOf(0.32f, backOffset)
-        val tBlk = if (state.isPowered) maxOf(blkL, 0.72f) else blkL
-        val nodeAo = if (state.isPowered) 1.25f else 0.85f
-        val yNode = wy + 0.018f
-        val nr = 0.075f
-        for (fwdDist in nodePositions) {
+        // Two 3D Redstone Torches rising above the slab (fixed front + delay-tick movable rear)
+        val backOffset = 0.0625f - (state.delayTicks - 1) * 0.125f
+        val torchPositions = floatArrayOf(0.3125f, backOffset)
+        val tBlk = if (state.isPowered) maxOf(blkL, 0.76f) else blkL
+        val headAo = if (state.isPowered) 1.24f else 0.84f
+        val r = 0.0625f
+        for (fwdDist in torchPositions) {
             val cx = wx + 0.5f + state.facing.dx * fwdDist
             val cz = wz + 0.5f + state.facing.dz * fwdDist
-            addQuad(
+            // Torch shaft (2/16..5/16)
+            addBox(
                 list,
-                cx - nr, yNode, cz - nr,
-                cx + nr, yNode, cz - nr,
-                cx + nr, yNode, cz + nr,
-                cx - nr, yNode, cz + nr,
-                0f, 1f, 0f, nodeCapUV, nodeAo, skyL, tBlk
+                cx - r, ySlabTop, cz - r,
+                cx + r, ySlabTop + 0.1875f, cz + r,
+                torchShaftUV, torchShaftUV, torchShaftUV, torchShaftUV, torchShaftUV, torchShaftUV,
+                aoScale = 0.94f, skyL = skyL, blkL = blkL
+            )
+            // Torch glowing cap (5/16..7/16)
+            addBox(
+                list,
+                cx - r * 1.06f, ySlabTop + 0.1875f, cz - r * 1.06f,
+                cx + r * 1.06f, ySlabTop + 0.3125f, cz + r * 1.06f,
+                torchHeadUV, torchHeadUV, torchHeadUV, torchHeadUV, torchHeadUV, torchHeadUV,
+                aoScale = headAo, skyL = skyL, blkL = tBlk
             )
         }
 
-        // Flat 2D bedrock lock strip when locked by a side repeater
+        // Raised 3D Bedrock crossbar when locked by a perpendicular repeater
         if (state.isLocked) {
-            val lockUV = TextureAtlas.getTileUV(BlockType.BEDROCK.topTex)
+            val lockUV = TextureAtlas.getTileSubUV(BlockType.BEDROCK.topTex, 0, 4, 16, 4)
             val cx = wx + 0.5f + state.facing.dx * backOffset
             val cz = wz + 0.5f + state.facing.dz * backOffset
-            val yLock = wy + 0.021f
-            val halfLen = 0.34f
-            val halfThk = 0.055f
+            val halfLen = 0.375f
+            val halfThk = 0.0625f
             if (state.facing == BlockFacing.NORTH || state.facing == BlockFacing.SOUTH) {
-                addQuad(
+                addBox(
                     list,
-                    cx - halfLen, yLock, cz - halfThk,
-                    cx + halfLen, yLock, cz - halfThk,
-                    cx + halfLen, yLock, cz + halfThk,
-                    cx - halfLen, yLock, cz + halfThk,
-                    0f, 1f, 0f, lockUV, 0.92f, skyL, blkL
+                    cx - halfLen, ySlabTop, cz - halfThk,
+                    cx + halfLen, ySlabTop + 0.125f, cz + halfThk,
+                    lockUV, lockUV, lockUV, lockUV, lockUV, lockUV,
+                    aoScale = 0.92f, skyL = skyL, blkL = blkL
                 )
             } else {
-                addQuad(
+                addBox(
                     list,
-                    cx - halfThk, yLock, cz - halfLen,
-                    cx + halfThk, yLock, cz - halfLen,
-                    cx + halfThk, yLock, cz + halfLen,
-                    cx - halfThk, yLock, cz + halfLen,
-                    0f, 1f, 0f, lockUV, 0.92f, skyL, blkL
+                    cx - halfThk, ySlabTop, cz - halfLen,
+                    cx + halfThk, ySlabTop + 0.125f, cz + halfLen,
+                    lockUV, lockUV, lockUV, lockUV, lockUV, lockUV,
+                    aoScale = 0.92f, skyL = skyL, blkL = blkL
                 )
             }
         }
+    }
+
+    private fun buildChestMesh(
+        list: FastFloatList,
+        world: VoxelWorld,
+        x: Int, y: Int, z: Int,
+        wx: Float, wy: Float, wz: Float,
+        skyL: Float, blkL: Float
+    ) {
+        val facing = world.redstoneEngine.getBlockFacing(x, y, z)
+        val topUV = TextureAtlas.getTileUV(BlockType.CHEST.topTex)
+        val sideBaseUV = TextureAtlas.getTileSubUV(BlockType.CHEST.sideTex, 0, 6, 16, 10)
+        val sideLidUV = TextureAtlas.getTileSubUV(BlockType.CHEST.sideTex, 0, 0, 16, 5)
+        val frontBaseUV = TextureAtlas.getTileSubUV(BlockType.CHEST.frontTex, 0, 6, 16, 10)
+        val frontLidUV = TextureAtlas.getTileSubUV(BlockType.CHEST.frontTex, 0, 0, 16, 5)
+        val latchUV = TextureAtlas.getTileSubUV(BlockType.CHEST.frontTex, 6, 4, 4, 4)
+
+        val minX = wx + 0.0625f
+        val maxX = wx + 0.9375f
+        val minZ = wz + 0.0625f
+        val maxZ = wz + 0.9375f
+        val seamY = wy + 0.625f
+        val topY = wy + 0.875f
+        val avgSky = maxOf(skyL, world.getSkyLight(x, y + 1, z) / 15f)
+
+        // Lower Chest Base Box (14x10x14)
+        emitChestFacingBox(
+            list, minX, wy, minZ, maxX, seamY, maxZ,
+            facing, topUV, topUV, frontBaseUV, sideBaseUV,
+            1.0f, avgSky, blkL
+        )
+        // Upper Chest Lid Box (14x4x14)
+        emitChestFacingBox(
+            list, minX, seamY, minZ, maxX, topY, maxZ,
+            facing, topUV, topUV, frontLidUV, sideLidUV,
+            1.02f, avgSky, blkL
+        )
+
+        // Protruding 3D Silver Latch on the front face
+        val lx0: Float; val lx1: Float
+        val lz0: Float; val lz1: Float
+        when (facing) {
+            BlockFacing.NORTH -> { lx0 = wx + 0.4375f; lx1 = wx + 0.5625f; lz0 = maxZ; lz1 = maxZ + 0.0625f }
+            BlockFacing.SOUTH -> { lx0 = wx + 0.4375f; lx1 = wx + 0.5625f; lz0 = minZ - 0.0625f; lz1 = minZ }
+            BlockFacing.EAST -> { lx0 = maxX; lx1 = maxX + 0.0625f; lz0 = wz + 0.4375f; lz1 = wz + 0.5625f }
+            else -> { lx0 = minX - 0.0625f; lx1 = minX; lz0 = wz + 0.4375f; lz1 = wz + 0.5625f }
+        }
+        addBox(
+            list,
+            lx0, wy + 0.4375f, lz0,
+            lx1, wy + 0.6875f, lz1,
+            latchUV, latchUV, latchUV, latchUV, latchUV, latchUV,
+            aoScale = 1.08f, skyL = avgSky, blkL = blkL
+        )
+    }
+
+    private fun emitChestFacingBox(
+        list: FastFloatList,
+        x0: Float, y0: Float, z0: Float,
+        x1: Float, y1: Float, z1: Float,
+        facing: BlockFacing,
+        topUV: FloatArray,
+        bottomUV: FloatArray,
+        frontUV: FloatArray,
+        sideUV: FloatArray,
+        ao: Float,
+        skyL: Float,
+        blkL: Float
+    ) {
+        addQuad(list, x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1, 0f, 1f, 0f, topUV, ao, skyL, blkL)
+        addQuad(list, x0, y0, z1, x1, y0, z1, x1, y0, z0, x0, y0, z0, 0f, -1f, 0f, bottomUV, ao * 0.58f, skyL, blkL)
+        val nUV = if (facing == BlockFacing.NORTH) frontUV else sideUV
+        val sUV = if (facing == BlockFacing.SOUTH) frontUV else sideUV
+        val eUV = if (facing == BlockFacing.EAST) frontUV else sideUV
+        val wUV = if (facing == BlockFacing.WEST) frontUV else sideUV
+        addQuad(list, x1, y1, z1, x0, y1, z1, x0, y0, z1, x1, y0, z1, 0f, 0f, 1f, nUV, ao * 0.86f, skyL, blkL)
+        addQuad(list, x0, y1, z0, x1, y1, z0, x1, y0, z0, x0, y0, z0, 0f, 0f, -1f, sUV, ao * 0.86f, skyL, blkL)
+        addQuad(list, x1, y1, z1, x1, y1, z0, x1, y0, z0, x1, y0, z1, 1f, 0f, 0f, eUV, ao * 0.72f, skyL, blkL)
+        addQuad(list, x0, y1, z0, x0, y1, z1, x0, y0, z1, x0, y0, z0, -1f, 0f, 0f, wUV, ao * 0.72f, skyL, blkL)
     }
 
     private fun buildPistonMesh(
@@ -773,7 +874,7 @@ class Chunk(val chunkX: Int, val chunkZ: Int) {
         val state = world.redstoneEngine.getPistonState(x, y, z) ?: PistonState(BlockFacing.UP, false)
         val isSticky = block == BlockType.STICKY_PISTON
         val facing = state.facing
-        val ext = state.isExtended
+        val ext = state.isExtended || world.redstoneEngine.isPistonBodyRetracting(x, y, z)
 
         val frontTile = when {
             ext -> TextureAtlas.TILE_PISTON_INNER

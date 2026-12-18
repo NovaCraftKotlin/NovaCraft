@@ -32,7 +32,16 @@ class BlockContainerManager {
 
     private val chests = ConcurrentHashMap<Long, MutableList<ItemStack>>()
     private val furnaces = ConcurrentHashMap<Long, FurnaceState>()
+    private val chestAnims = ConcurrentHashMap<Long, ChestAnimState>()
     private val lock = Any()
+
+    data class ChestAnimState(
+        val x: Int,
+        val y: Int,
+        val z: Int,
+        val isOpen: Boolean,
+        val angleDeg: Float = 0f
+    )
 
     @Volatile
     var furnaceTickCounter: Long = 0L
@@ -50,8 +59,96 @@ class BlockContainerManager {
         synchronized(lock) {
             chests.clear()
             furnaces.clear()
+            chestAnims.clear()
             furnaceTickCounter++
         }
+    }
+
+    fun setChestOpen(x: Int, y: Int, z: Int, isOpen: Boolean, world: VoxelWorld? = null) {
+        val key = pack(x, y, z)
+        var markDirty = false
+        synchronized(lock) {
+            val prev = chestAnims[key]
+            if (isOpen) {
+                if (prev == null) {
+                    chestAnims[key] = ChestAnimState(x, y, z, isOpen = true, angleDeg = 0.01f)
+                    markDirty = true
+                } else {
+                    chestAnims[key] = prev.copy(isOpen = true, angleDeg = maxOf(prev.angleDeg, 0.01f))
+                }
+            } else if (prev != null) {
+                chestAnims[key] = prev.copy(isOpen = false)
+            }
+        }
+        if (markDirty && world != null) {
+            markChestChunkDirty(world, x, z)
+        }
+    }
+
+    fun shouldRenderChestDynamically(x: Int, y: Int, z: Int): Boolean {
+        return chestAnims.containsKey(pack(x, y, z))
+    }
+
+    fun getChestLidAngle(x: Int, y: Int, z: Int): Float {
+        return chestAnims[pack(x, y, z)]?.angleDeg ?: 0f
+    }
+
+    fun getAnimatingChests(): List<ChestAnimState> {
+        if (chestAnims.isEmpty()) return emptyList()
+        return chestAnims.values.toList()
+    }
+
+    fun hasActiveChestAnimations(): Boolean {
+        for (st in chestAnims.values) {
+            if (st.isOpen && st.angleDeg < 85.9f) return true
+            if (!st.isOpen && st.angleDeg > 0.01f) return true
+        }
+        return false
+    }
+
+    fun tickAnimations(deltaSec: Float, world: VoxelWorld) {
+        if (chestAnims.isEmpty()) return
+        val dt = deltaSec.coerceIn(0.001f, 0.1f)
+        val openSpeedDeg = 540f
+        val closeSpeedDeg = 460f
+        val dirtyCoords = ArrayList<Pair<Int, Int>>()
+
+        synchronized(lock) {
+            val iter = chestAnims.entries.iterator()
+            while (iter.hasNext()) {
+                val entry = iter.next()
+                val st = entry.value
+                if (world.getBlock(st.x, st.y, st.z) != BlockType.CHEST) {
+                    iter.remove()
+                    dirtyCoords.add(st.x to st.z)
+                    continue
+                }
+                if (st.isOpen) {
+                    val nextAngle = (st.angleDeg + openSpeedDeg * dt).coerceAtMost(86f)
+                    if (nextAngle != st.angleDeg) {
+                        entry.setValue(st.copy(angleDeg = nextAngle))
+                    }
+                } else {
+                    val nextAngle = (st.angleDeg - closeSpeedDeg * dt).coerceAtLeast(0f)
+                    if (nextAngle <= 0.01f) {
+                        iter.remove()
+                        dirtyCoords.add(st.x to st.z)
+                    } else {
+                        entry.setValue(st.copy(angleDeg = nextAngle))
+                    }
+                }
+            }
+        }
+
+        for ((cx, cz) in dirtyCoords) {
+            markChestChunkDirty(world, cx, cz)
+        }
+    }
+
+    private fun markChestChunkDirty(world: VoxelWorld, x: Int, z: Int) {
+        val cx = kotlin.math.floor(x / 16.0).toInt()
+        val cz = kotlin.math.floor(z / 16.0).toInt()
+        world.getChunk(cx, cz)?.isDirty = true
     }
 
     // ========================================================================
@@ -240,6 +337,7 @@ class BlockContainerManager {
                             output = nextOutput,
                             cookProgressSec = 0f
                         )
+                        GameSoundEngine.play(GameSound.SMELT_DONE)
                     } else {
                         state = state.copy(cookProgressSec = nextCook)
                     }
@@ -268,6 +366,37 @@ class BlockContainerManager {
 
         for ((fx, fy, zAndBlock) in blockStateChanges) {
             world.setBlock(fx, fy, zAndBlock.first, zAndBlock.second)
+        }
+    }
+
+    private var crackleTimer = 0f
+
+    fun tickAmbientAudio(deltaSec: Float, playerX: Float, playerY: Float, playerZ: Float) {
+        if (furnaces.isEmpty()) return
+        crackleTimer -= deltaSec
+        if (crackleTimer > 0f) return
+        crackleTimer = 1.05f
+
+        var bestDistSq = 100f
+        var found = false
+        for ((key, state) in furnaces) {
+            if (!state.isBurning) continue
+            val fx = (key shr 36).toInt() + 0.5f
+            val fz = ((key shl 28) shr 36).toInt() + 0.5f
+            val fy = (key and 0xFFL).toInt() + 0.5f
+            val dx = fx - playerX
+            val dy = fy - playerY
+            val dz = fz - playerZ
+            val dSq = dx * dx + dy * dy + dz * dz
+            if (dSq < bestDistSq) {
+                bestDistSq = dSq
+                found = true
+            }
+        }
+        if (found) {
+            val dist = kotlin.math.sqrt(bestDistSq)
+            val vol = (1f - dist / 10f).coerceIn(0.18f, 1.0f)
+            GameSoundEngine.play(GameSound.FURNACE_CRACKLE, volumeScale = vol)
         }
     }
 

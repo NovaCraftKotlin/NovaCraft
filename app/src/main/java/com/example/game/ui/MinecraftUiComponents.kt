@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.game.engine.GameSound
+import com.example.game.engine.GameSoundEngine
 
 /**
  * Shared Minecraft-styled palette and pixel-beveled UI primitives.
@@ -292,7 +294,10 @@ fun MinecraftButton(
                 enabled = enabled,
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = {
+                    GameSoundEngine.play(GameSound.UI_CLICK)
+                    onClick()
+                }
             )
             .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
@@ -339,7 +344,10 @@ fun MinecraftCloseButton(
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .clickable(onClick = onClick),
+            .clickable {
+                GameSoundEngine.play(GameSound.UI_CLICK)
+                onClick()
+            },
         contentAlignment = Alignment.Center
     ) {
         Box(

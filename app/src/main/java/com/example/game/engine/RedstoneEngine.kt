@@ -125,6 +125,25 @@ data class PistonPushEvent(
     val facing: BlockFacing
 )
 
+data class MovingBlockSnapshot(
+    val targetX: Int,
+    val targetY: Int,
+    val targetZ: Int,
+    val block: BlockType,
+    val facing: BlockFacing = BlockFacing.NORTH
+)
+
+data class PistonAnimation(
+    val px: Int,
+    val py: Int,
+    val pz: Int,
+    val facing: BlockFacing,
+    val isSticky: Boolean,
+    val extending: Boolean,
+    val progress: Float = 0f,
+    val movedBlocks: List<MovingBlockSnapshot> = emptyList()
+)
+
 class PrimedTntEntity(
     val id: Int,
     var posX: Float,
@@ -168,6 +187,8 @@ class RedstoneEngine {
 
     val primedTnts = CopyOnWriteArrayList<PrimedTntEntity>()
     private val pendingEntityPushes = CopyOnWriteArrayList<PistonPushEvent>()
+    private val pistonAnimations = ConcurrentHashMap<Long, PistonAnimation>()
+    private val hiddenAnimationBlocks = ConcurrentHashMap.newKeySet<Long>()
     private var nextTntId = 1
 
     private val lock = Any()
@@ -191,6 +212,16 @@ class RedstoneEngine {
     fun getRepeaterState(x: Int, y: Int, z: Int): RepeaterState? = repeaters[pack(x, y, z)]
     fun getPistonState(x: Int, y: Int, z: Int): PistonState? = pistons[pack(x, y, z)]
     fun isPistonExtended(x: Int, y: Int, z: Int): Boolean = pistons[pack(x, y, z)]?.isExtended == true
+    fun isPistonBodyRetracting(x: Int, y: Int, z: Int): Boolean {
+        val anim = pistonAnimations[pack(x, y, z)] ?: return false
+        return !anim.extending
+    }
+    fun isBlockHiddenByPistonAnim(x: Int, y: Int, z: Int): Boolean = hiddenAnimationBlocks.contains(pack(x, y, z))
+    fun hasActivePistonAnimations(): Boolean = pistonAnimations.isNotEmpty()
+    fun getActivePistonAnimations(): List<PistonAnimation> {
+        if (pistonAnimations.isEmpty()) return emptyList()
+        return pistonAnimations.values.toList()
+    }
     fun getPistonHeadFacing(x: Int, y: Int, z: Int): BlockFacing? = pistonHeads[pack(x, y, z)]
     fun getRedstoneTorchState(x: Int, y: Int, z: Int): RedstoneTorchState? = redstoneTorches[pack(x, y, z)]
     fun getTorchAttachedDir(x: Int, y: Int, z: Int): BlockFacing = torches[pack(x, y, z)] ?: BlockFacing.DOWN
@@ -234,6 +265,8 @@ class RedstoneEngine {
             tntBlocks.clear()
             primedTnts.clear()
             pendingEntityPushes.clear()
+            pistonAnimations.clear()
+            hiddenAnimationBlocks.clear()
             needsEvaluate = false
         }
     }
@@ -529,6 +562,7 @@ class RedstoneEngine {
         val block = world.getBlock(x, y, z)
         val key = pack(x, y, z)
         if (heldBlock == BlockType.FLINT_AND_STEEL && block == BlockType.TNT) {
+            GameSoundEngine.play(GameSound.FLINT_SPARK)
             igniteTnt(x, y, z, world, shortFuse = false)
             return true
         }
@@ -539,6 +573,7 @@ class RedstoneEngine {
                     levers[key] = cur.copy(isOn = !cur.isOn)
                     needsEvaluate = true
                 }
+                GameSoundEngine.play(GameSound.CLICK_LEVER)
                 markChunkDirtyAt(world, x, z)
                 evaluateNetwork(world)
                 true
@@ -549,6 +584,7 @@ class RedstoneEngine {
                     buttons[key] = cur.copy(isPressed = true, timerSec = 1.0f)
                     needsEvaluate = true
                 }
+                GameSoundEngine.play(GameSound.CLICK_BUTTON)
                 markChunkDirtyAt(world, x, z)
                 evaluateNetwork(world)
                 true
@@ -559,39 +595,52 @@ class RedstoneEngine {
                     val nextDelay = if (cur.delayTicks >= 4) 1 else cur.delayTicks + 1
                     repeaters[key] = cur.copy(delayTicks = nextDelay)
                 }
+                GameSoundEngine.play(GameSound.CLICK_LEVER, pitchJitter = 0.04f)
                 markChunkDirtyAt(world, x, z)
                 true
             }
             BlockType.OAK_DOOR -> {
+                var nextOpen = false
                 synchronized(lock) {
                     val cur = doors[key] ?: DoorState()
-                    doors[key] = cur.copy(isOpen = !cur.isOpen)
+                    nextOpen = !cur.isOpen
+                    doors[key] = cur.copy(isOpen = nextOpen)
                 }
+                GameSoundEngine.play(if (nextOpen) GameSound.DOOR_OPEN else GameSound.DOOR_CLOSE)
                 markChunkDirtyAt(world, x, z)
                 true
             }
             BlockType.OAK_DOOR_TOP -> {
                 val baseKey = pack(x, y - 1, z)
+                var nextOpen = false
                 synchronized(lock) {
                     val cur = doors[baseKey] ?: DoorState()
-                    doors[baseKey] = cur.copy(isOpen = !cur.isOpen)
+                    nextOpen = !cur.isOpen
+                    doors[baseKey] = cur.copy(isOpen = nextOpen)
                 }
+                GameSoundEngine.play(if (nextOpen) GameSound.DOOR_OPEN else GameSound.DOOR_CLOSE)
                 markChunkDirtyAt(world, x, z)
                 true
             }
             BlockType.OAK_TRAPDOOR -> {
+                var nextOpen = false
                 synchronized(lock) {
                     val cur = trapdoors[key] ?: TrapdoorState()
-                    trapdoors[key] = cur.copy(isOpen = !cur.isOpen)
+                    nextOpen = !cur.isOpen
+                    trapdoors[key] = cur.copy(isOpen = nextOpen)
                 }
+                GameSoundEngine.play(if (nextOpen) GameSound.DOOR_OPEN else GameSound.DOOR_CLOSE)
                 markChunkDirtyAt(world, x, z)
                 true
             }
             BlockType.OAK_FENCE_GATE -> {
+                var nextOpen = false
                 synchronized(lock) {
                     val cur = fenceGates[key] ?: FenceGateState()
-                    fenceGates[key] = cur.copy(isOpen = !cur.isOpen)
+                    nextOpen = !cur.isOpen
+                    fenceGates[key] = cur.copy(isOpen = nextOpen)
                 }
+                GameSoundEngine.play(if (nextOpen) GameSound.DOOR_OPEN else GameSound.DOOR_CLOSE)
                 markChunkDirtyAt(world, x, z)
                 true
             }
@@ -635,6 +684,7 @@ class RedstoneEngine {
                 if (hasEntity) {
                     if (!state.isPressed) {
                         pressurePlates[key] = PressurePlateState(isPressed = true, releaseTimer = 0.30f)
+                        GameSoundEngine.play(GameSound.CLICK_BUTTON, volumeScale = 0.7f)
                         markChunkDirtyAt(world, px, pz)
                         stateChanged = true
                     } else if (state.releaseTimer < 0.30f) {
@@ -763,6 +813,54 @@ class RedstoneEngine {
         if (stateChanged || needsEvaluate) {
             evaluateNetwork(world)
         }
+        tickPistonAnimations(dt, world)
+    }
+
+    fun tickPistonAnimations(deltaSec: Float, world: VoxelWorld) {
+        if (pistonAnimations.isEmpty()) return
+        val dt = deltaSec.coerceIn(0.001f, 0.08f)
+        val step = dt / 0.14f
+        val finishedCoords = ArrayList<Pair<Int, Int>>()
+
+        synchronized(lock) {
+            val iter = pistonAnimations.entries.iterator()
+            while (iter.hasNext()) {
+                val entry = iter.next()
+                val anim = entry.value
+                val nextProgress = anim.progress + step
+                if (nextProgress >= 1.0f) {
+                    iter.remove()
+                    finishedCoords.add(anim.px to anim.pz)
+                    finishedCoords.add((anim.px + anim.facing.dx) to (anim.pz + anim.facing.dz))
+                    for (m in anim.movedBlocks) {
+                        finishedCoords.add(m.targetX to m.targetZ)
+                    }
+                } else {
+                    entry.setValue(anim.copy(progress = nextProgress))
+                }
+            }
+            if (finishedCoords.isNotEmpty()) {
+                rebuildHiddenAnimationBlocksLocked()
+            }
+        }
+
+        for ((cx, cz) in finishedCoords.distinct()) {
+            markChunkDirtyAt(world, cx, cz)
+        }
+    }
+
+    private fun rebuildHiddenAnimationBlocksLocked() {
+        hiddenAnimationBlocks.clear()
+        for (anim in pistonAnimations.values) {
+            if (anim.extending) {
+                hiddenAnimationBlocks.add(
+                    pack(anim.px + anim.facing.dx, anim.py + anim.facing.dy, anim.pz + anim.facing.dz)
+                )
+            }
+            for (m in anim.movedBlocks) {
+                hiddenAnimationBlocks.add(pack(m.targetX, m.targetY, m.targetZ))
+            }
+        }
     }
 
     private fun isEntityOnPlate(
@@ -836,6 +934,9 @@ class RedstoneEngine {
     fun igniteTnt(x: Int, y: Int, z: Int, world: VoxelWorld, shortFuse: Boolean) {
         if (world.getBlock(x, y, z) != BlockType.TNT) return
         setWorldBlockInternal(world, x, y, z, BlockType.AIR)
+        if (!shortFuse) {
+            GameSoundEngine.play(GameSound.TNT_FUSE)
+        }
         val angle = (Math.random() * 2.0 * Math.PI).toFloat()
         primedTnts.add(
             PrimedTntEntity(
@@ -863,6 +964,7 @@ class RedstoneEngine {
         val radius = 3.3f
         val rInt = 3
 
+        GameSoundEngine.play(GameSound.TNT_EXPLODE)
         particleSystem.spawnBlockBreak(tnt.posX - 0.5f, tnt.posY, tnt.posZ - 0.5f, BlockType.TNT)
 
         for (dy in -rInt..rInt) {
@@ -1184,7 +1286,6 @@ class RedstoneEngine {
                 val backBlock = world.getBlock(bx, by, bz)
 
                 val backInputPowered = (newPowerMap[backKey] ?: 0) > 0 ||
-                    strongOutputs.contains(backKey) ||
                     strongBlocks.contains(backKey) ||
                     weakBlocks.contains(backKey) ||
                     backBlock == BlockType.REDSTONE_BLOCK ||
@@ -1281,6 +1382,7 @@ class RedstoneEngine {
                 val powered = isBlockExternallyPowered(dx, dy, dz) || isBlockExternallyPowered(dx, dy + 1, dz)
                 if (powered != dState.lastRedstonePowered) {
                     doors[dKey] = dState.copy(isOpen = powered, lastRedstonePowered = powered)
+                    GameSoundEngine.play(if (powered) GameSound.DOOR_OPEN else GameSound.DOOR_CLOSE)
                     markChunkDirtyAt(world, dx, dz)
                 }
             }
@@ -1293,6 +1395,7 @@ class RedstoneEngine {
                 val powered = isBlockExternallyPowered(tx, ty, tz)
                 if (powered != tdState.lastRedstonePowered) {
                     trapdoors[tdKey] = tdState.copy(isOpen = powered, lastRedstonePowered = powered)
+                    GameSoundEngine.play(if (powered) GameSound.DOOR_OPEN else GameSound.DOOR_CLOSE)
                     markChunkDirtyAt(world, tx, tz)
                 }
             }
@@ -1305,6 +1408,7 @@ class RedstoneEngine {
                 val powered = isBlockExternallyPowered(fx, fy, fz)
                 if (powered != fgState.lastRedstonePowered) {
                     fenceGates[fgKey] = fgState.copy(isOpen = powered, lastRedstonePowered = powered)
+                    GameSoundEngine.play(if (powered) GameSound.DOOR_OPEN else GameSound.DOOR_CLOSE)
                     markChunkDirtyAt(world, fx, fz)
                 }
             }
@@ -1324,11 +1428,13 @@ class RedstoneEngine {
                 if (powered && !pState.isExtended) {
                     if (tryExtendPiston(px, py, pz, pState.facing, isSticky, world)) {
                         pistons[pKey] = pState.copy(isExtended = true)
+                        GameSoundEngine.play(GameSound.PISTON_EXTEND)
                         markChunkDirtyAt(world, px, pz)
                     }
                 } else if (!powered && pState.isExtended) {
                     retractPiston(px, py, pz, pState.facing, isSticky, world)
                     pistons[pKey] = pState.copy(isExtended = false)
+                    GameSoundEngine.play(GameSound.PISTON_RETRACT)
                     markChunkDirtyAt(world, px, pz)
                 }
             }
@@ -1414,12 +1520,15 @@ class RedstoneEngine {
         val pushMaxZ = maxOf(pz + facing.dz, pz + facing.dz * (chain.size + 1)) + 1f
         pendingEntityPushes.add(PistonPushEvent(pushMinX, pushMinY, pushMinZ, pushMaxX, pushMaxY, pushMaxZ, facing))
 
+        val movedSnapshots = ArrayList<MovingBlockSnapshot>(chain.size)
         for (i in chain.indices.reversed()) {
             val (sx, sy, sz) = chain[i]
             val tx = sx + facing.dx
             val ty = sy + facing.dy
             val tz = sz + facing.dz
             val movedBlock = world.getBlock(sx, sy, sz)
+            val movedFacing = blockFacings[pack(sx, sy, sz)] ?: BlockFacing.NORTH
+            movedSnapshots.add(MovingBlockSnapshot(tx, ty, tz, movedBlock, movedFacing))
             popUnsupportedNeighbors(sx, sy, sz, world)
             moveBlockMetadata(sx, sy, sz, tx, ty, tz)
             setWorldBlockInternal(world, tx, ty, tz, movedBlock)
@@ -1432,6 +1541,17 @@ class RedstoneEngine {
         val headType = if (isSticky) BlockType.STICKY_PISTON_HEAD else BlockType.PISTON_HEAD
         pistonHeads[pack(hx, hy, hz)] = facing
         setWorldBlockInternal(world, hx, hy, hz, headType)
+        pistonAnimations[pack(px, py, pz)] = PistonAnimation(
+            px = px,
+            py = py,
+            pz = pz,
+            facing = facing,
+            isSticky = isSticky,
+            extending = true,
+            progress = 0f,
+            movedBlocks = movedSnapshots
+        )
+        rebuildHiddenAnimationBlocksLocked()
         needsEvaluate = true
         return true
     }
@@ -1452,6 +1572,7 @@ class RedstoneEngine {
             setWorldBlockInternal(world, hx, hy, hz, BlockType.AIR)
         }
 
+        val pulledSnapshots = ArrayList<MovingBlockSnapshot>(1)
         if (isSticky) {
             val gx = hx + facing.dx
             val gy = hy + facing.dy
@@ -1463,6 +1584,8 @@ class RedstoneEngine {
                     !isPistonBreakableAttachment(targetBlock) &&
                     canPushBlock(targetBlock, gx, gy, gz)
                 ) {
+                    val movedFacing = blockFacings[pack(gx, gy, gz)] ?: BlockFacing.NORTH
+                    pulledSnapshots.add(MovingBlockSnapshot(hx, hy, hz, targetBlock, movedFacing))
                     popUnsupportedNeighbors(gx, gy, gz, world)
                     moveBlockMetadata(gx, gy, gz, hx, hy, hz)
                     setWorldBlockInternal(world, hx, hy, hz, targetBlock)
@@ -1471,6 +1594,17 @@ class RedstoneEngine {
                 }
             }
         }
+        pistonAnimations[pack(px, py, pz)] = PistonAnimation(
+            px = px,
+            py = py,
+            pz = pz,
+            facing = facing,
+            isSticky = isSticky,
+            extending = false,
+            progress = 0f,
+            movedBlocks = pulledSnapshots
+        )
+        rebuildHiddenAnimationBlocksLocked()
     }
 
     private fun moveBlockMetadata(fx: Int, fy: Int, fz: Int, tx: Int, ty: Int, tz: Int) {

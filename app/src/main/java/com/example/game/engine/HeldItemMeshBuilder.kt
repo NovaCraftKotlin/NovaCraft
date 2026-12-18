@@ -30,7 +30,9 @@ object HeldItemMeshBuilder {
             BlockType.OAK_FENCE,
             BlockType.OAK_FENCE_GATE,
             BlockType.STONE_BUTTON,
-            BlockType.PRESSURE_PLATE -> true
+            BlockType.PRESSURE_PLATE,
+            BlockType.REPEATER,
+            BlockType.CHEST -> true
             else -> false
         }
     }
@@ -225,6 +227,66 @@ object HeldItemMeshBuilder {
                     -0.68f, -0.12f, -0.68f, 0.68f, 0.12f, 0.68f,
                     topUV, topUV, sideUV, sideUV, sideUV, sideUV,
                     aoScale = 1.0f
+                )
+            }
+
+            BlockType.REPEATER -> {
+                val repTopUV = TextureAtlas.getTileUV(TextureAtlas.TILE_REPEATER_TOP_ON)
+                val repSideUV = TextureAtlas.getTileSubUV(TextureAtlas.TILE_REPEATER_SIDE, 0, 12, 16, 4)
+                val repBotUV = TextureAtlas.getTileUV(BlockType.STONE.topTex)
+                val torchShaftUV = TextureAtlas.getTileSubUV(TextureAtlas.TILE_TORCH_REDSTONE_ON, 6, 4, 4, 10)
+                val torchHeadUV = TextureAtlas.getTileSubUV(TextureAtlas.TILE_TORCH_REDSTONE_ON, 6, 0, 4, 4)
+                // 3D Stone Repeater Slab
+                addScaledBox(
+                    list, scale,
+                    -0.64f, -0.24f, -0.64f, 0.64f, -0.06f, 0.64f,
+                    repTopUV, repBotUV, repSideUV, repSideUV, repSideUV, repSideUV,
+                    aoScale = 1.0f
+                )
+                // Front & Rear 3D Redstone Torches rising from the slab
+                for (tz in floatArrayOf(0.36f, -0.22f)) {
+                    addScaledBox(
+                        list, scale,
+                        -0.09f, -0.06f, tz - 0.09f, 0.09f, 0.22f, tz + 0.09f,
+                        torchShaftUV, torchShaftUV, torchShaftUV, torchShaftUV, torchShaftUV, torchShaftUV,
+                        aoScale = 0.96f
+                    )
+                    addScaledBox(
+                        list, scale,
+                        -0.11f, 0.22f, tz - 0.11f, 0.11f, 0.38f, tz + 0.11f,
+                        torchHeadUV, torchHeadUV, torchHeadUV, torchHeadUV, torchHeadUV, torchHeadUV,
+                        aoScale = 1.18f
+                    )
+                }
+            }
+
+            BlockType.CHEST -> {
+                val topUV = TextureAtlas.getTileUV(BlockType.CHEST.topTex)
+                val sideBaseUV = TextureAtlas.getTileSubUV(BlockType.CHEST.sideTex, 0, 6, 16, 10)
+                val frontBaseUV = TextureAtlas.getTileSubUV(BlockType.CHEST.frontTex, 0, 6, 16, 10)
+                val sideLidUV = TextureAtlas.getTileSubUV(BlockType.CHEST.sideTex, 0, 0, 16, 5)
+                val frontLidUV = TextureAtlas.getTileSubUV(BlockType.CHEST.frontTex, 0, 0, 16, 5)
+                val latchUV = TextureAtlas.getTileSubUV(BlockType.CHEST.frontTex, 6, 4, 4, 4)
+
+                // Inset 14x10x14 base + 14x4x14 lid
+                addScaledBox(
+                    list, scale,
+                    -0.48f, -0.50f, -0.48f, 0.48f, 0.18f, 0.48f,
+                    topUV, topUV, frontBaseUV, sideBaseUV, sideBaseUV, sideBaseUV,
+                    aoScale = 1.0f
+                )
+                addScaledBox(
+                    list, scale,
+                    -0.48f, 0.18f, -0.48f, 0.48f, 0.46f, 0.48f,
+                    topUV, topUV, frontLidUV, sideLidUV, sideLidUV, sideLidUV,
+                    aoScale = 1.04f
+                )
+                // Protruding 3D silver clasp
+                addScaledBox(
+                    list, scale,
+                    -0.08f, -0.02f, 0.48f, 0.08f, 0.25f, 0.56f,
+                    latchUV, latchUV, latchUV, latchUV, latchUV, latchUV,
+                    aoScale = 1.12f
                 )
             }
 

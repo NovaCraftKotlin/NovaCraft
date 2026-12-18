@@ -1,15 +1,15 @@
 package com.example.game.engine
 
 import android.graphics.Bitmap
-import android.graphics.Color
 import android.opengl.GLES20
 import android.opengl.GLUtils
 
 /**
- * Generates an authentic 64x64 classic Minecraft Cow skin texture:
- * - Head (8x8x6): brown coat, white forehead stripe, side-set cow eyes, pinkish-gray snout, horns
- * - Body (12x18x10): chocolate brown with dairy white/cream spots and pink udder
- * - Legs (4x12x4): brown & white patched legs with dark hooves
+ * Redesigned 64x64 Minecraft Cow skin texture (NovaCraft 1.1.5 Part 3):
+ * - Rich mottled chocolate & chestnut coat with asymmetrical cream-white dairy patches
+ * - Detailed face with expressive glossy eyes, subtle brow shading, and 3D muzzle snout
+ * - Anatomical UV regions for flared Ears (8, 48, 4x4), Snout (0, 48, 6x4), Tail (14, 48, 4x8),
+ *   banded Horns (28, 0, 4x4), and 4-teat Udder (32, 0, 6x4)
  */
 object CowSkin {
 
@@ -27,7 +27,10 @@ object CowSkin {
         cachedBitmap?.let { return it }
         synchronized(lock) {
             cachedBitmap?.let { return it }
-            return buildCowBitmap().also { cachedBitmap = it }
+            val pixels = generateCowPixels()
+            val bmp = Bitmap.createBitmap(SKIN_SIZE, SKIN_SIZE, Bitmap.Config.ARGB_8888)
+            bmp.setPixels(pixels, 0, SKIN_SIZE, 0, 0, SKIN_SIZE, SKIN_SIZE)
+            return bmp.also { cachedBitmap = it }
         }
     }
 
@@ -57,9 +60,11 @@ object CowSkin {
         return floatArrayOf(uMin, vMin, uMax, vMax)
     }
 
-    private fun buildCowBitmap(): Bitmap {
-        val bmp = Bitmap.createBitmap(SKIN_SIZE, SKIN_SIZE, Bitmap.Config.ARGB_8888)
-        val pixels = IntArray(SKIN_SIZE * SKIN_SIZE) { Color.TRANSPARENT }
+    private fun rgb(r: Int, g: Int, b: Int): Int =
+        (0xFF shl 24) or ((r and 0xFF) shl 16) or ((g and 0xFF) shl 8) or (b and 0xFF)
+
+    fun generateCowPixels(): IntArray {
+        val pixels = IntArray(SKIN_SIZE * SKIN_SIZE) // 0 = transparent
 
         fun setPx(x: Int, y: Int, color: Int) {
             if (x in 0 until SKIN_SIZE && y in 0 until SKIN_SIZE) {
@@ -67,35 +72,54 @@ object CowSkin {
             }
         }
 
-        val brownDark = Color.rgb(58, 44, 32)
-        val brownBase = Color.rgb(72, 55, 41)
-        val brownLight = Color.rgb(86, 66, 50)
+        val brownDeep = rgb(52, 37, 25)
+        val brownDark = rgb(68, 49, 34)
+        val brownBase = rgb(86, 63, 44)
+        val brownWarm = rgb(104, 78, 56)
 
-        val whiteBase = Color.rgb(228, 224, 218)
-        val whiteShade = Color.rgb(206, 202, 194)
+        val whiteBright = rgb(236, 232, 224)
+        val whiteBase = rgb(222, 217, 208)
+        val whiteShade = rgb(198, 192, 182)
 
-        val eyeWhite = Color.rgb(245, 245, 245)
-        val eyePupil = Color.rgb(28, 24, 24)
+        val eyeWhite = rgb(246, 246, 246)
+        val eyeIris = rgb(24, 20, 20)
+        val eyeGlint = rgb(82, 72, 70)
 
-        val snoutBase = Color.rgb(198, 150, 148)
-        val snoutShade = Color.rgb(174, 126, 124)
-        val nostril = Color.rgb(74, 48, 48)
+        val snoutLight = rgb(220, 174, 170)
+        val snoutBase = rgb(198, 148, 146)
+        val snoutShade = rgb(168, 118, 116)
+        val nostril = rgb(72, 42, 42)
 
-        val hornLight = Color.rgb(178, 172, 162)
-        val hornDark = Color.rgb(138, 132, 122)
+        val hornTip = rgb(206, 200, 188)
+        val hornMid = rgb(160, 152, 140)
+        val hornBase = rgb(112, 104, 94)
 
-        val udderPink = Color.rgb(235, 162, 170)
-        val udderShade = Color.rgb(212, 134, 144)
+        val earInner = rgb(212, 154, 156)
 
-        val hoofColor = Color.rgb(38, 32, 28)
+        val udderPink = rgb(238, 168, 176)
+        val udderTeat = rgb(206, 124, 136)
 
-        fun brownTex(x: Int, y: Int): Int = when {
-            (x * 3 + y * 5) % 7 == 0 -> brownLight
-            (x + y * 2) % 4 == 0 -> brownDark
-            else -> brownBase
+        val hoofDark = rgb(36, 30, 26)
+        val hoofMid = rgb(54, 46, 40)
+
+        fun brownTex(x: Int, y: Int): Int {
+            val h = (x * 7 + y * 13 + x * y * 3) and 15
+            return when {
+                h <= 2 -> brownDeep
+                h <= 6 -> brownDark
+                h >= 13 -> brownWarm
+                else -> brownBase
+            }
         }
 
-        fun whiteTex(x: Int, y: Int): Int = if ((x + y * 3) % 5 == 0) whiteShade else whiteBase
+        fun whiteTex(x: Int, y: Int): Int {
+            val h = (x * 5 + y * 11) % 7
+            return when {
+                h == 0 -> whiteShade
+                h >= 5 -> whiteBright
+                else -> whiteBase
+            }
+        }
 
         // ============================================================
         // 1. HEAD (8w x 8h x 6d) in y = 0..13
@@ -103,7 +127,7 @@ object CowSkin {
         // Top (6, 0, 8x6)
         for (y in 0 until 6) {
             for (x in 0 until 8) {
-                val isWhite = (x in 2..4 && y in 2..5) || (x in 5..6 && y in 0..2)
+                val isWhite = (x in 2..4 && y in 1..5) || (x == 5 && y in 0..2)
                 setPx(6 + x, y, if (isWhite) whiteTex(x, y) else brownTex(x, y))
             }
         }
@@ -113,7 +137,7 @@ object CowSkin {
                 setPx(14 + x, y, if (x in 2..5 && y <= 2) whiteTex(x, y) else brownTex(x, y))
             }
         }
-        // Right side (0, 6, 6x8)
+        // West / Right side (0, 6, 6x8)
         for (y in 0 until 8) {
             for (x in 0 until 6) {
                 val isWhite = (x in 1..4 && y in 2..5)
@@ -129,19 +153,21 @@ object CowSkin {
                 val isLeftEyeP = (y == 3 && x == 1)
                 val isRightEyeP = (y == 3 && x == 6)
                 val isRightEyeW = (y == 3 && x == 7)
+                val isBrow = (y == 2 && (x <= 1 || x >= 6))
                 val isWhiteBlaze = (x in 3..4 && y in 0..4) || (x == 2 && y in 0..1)
                 val c = when {
                     isNostril -> nostril
-                    isSnout -> if (y == 7) snoutShade else snoutBase
+                    isSnout -> if (y == 7) snoutShade else if (y == 5 && x in 2..5) snoutLight else snoutBase
                     isLeftEyeW || isRightEyeW -> eyeWhite
-                    isLeftEyeP || isRightEyeP -> eyePupil
+                    isLeftEyeP || isRightEyeP -> eyeIris
+                    isBrow -> brownDeep
                     isWhiteBlaze -> whiteTex(x, y)
                     else -> brownTex(x, y)
                 }
                 setPx(6 + x, 6 + y, c)
             }
         }
-        // Left side (14, 6, 6x8)
+        // East / Left side (14, 6, 6x8)
         for (y in 0 until 8) {
             for (x in 0 until 6) {
                 val isWhite = (x in 1..3 && y in 3..6)
@@ -151,21 +177,31 @@ object CowSkin {
         // Back head (20, 6, 8x8)
         for (y in 0 until 8) {
             for (x in 0 until 8) {
-                setPx(20 + x, 6 + y, brownTex(x, y))
+                val isSpot = (x in 2..4 && y in 2..4)
+                setPx(20 + x, 6 + y, if (isSpot) whiteTex(x, y) else brownTex(x, y))
             }
         }
 
         // ============================================================
-        // 2. HORNS (28, 0, 4x4) & UDDER (32, 0, 6x4)
+        // 2. HORNS (28, 0, 4x4) & 4-TEAT UDDER (32, 0, 6x4)
         // ============================================================
         for (y in 0 until 4) {
             for (x in 0 until 4) {
-                setPx(28 + x, y, if (y == 0) hornLight else if ((x + y) % 2 == 0) hornLight else hornDark)
+                setPx(
+                    28 + x, y,
+                    when (y) {
+                        0 -> hornTip
+                        1 -> hornMid
+                        2 -> if (x % 2 == 0) hornMid else hornBase
+                        else -> hornBase
+                    }
+                )
             }
         }
         for (y in 0 until 4) {
             for (x in 0 until 6) {
-                setPx(32 + x, y, if ((x + y) % 3 == 0) udderShade else udderPink)
+                val isTeat = (y == 1 || y == 2) && (x == 1 || x == 4)
+                setPx(32 + x, y, if (isTeat) udderTeat else udderPink)
             }
         }
 
@@ -179,7 +215,7 @@ object CowSkin {
                 setPx(
                     40 + x, y,
                     when {
-                        isHoof -> hoofColor
+                        isHoof -> if (y == 10 && x % 2 == 0) hoofMid else hoofDark
                         isSpot -> whiteTex(x, y)
                         else -> brownTex(x, y)
                     }
@@ -190,18 +226,18 @@ object CowSkin {
         for (y in 0 until 4) {
             for (x in 0 until 4) {
                 setPx(56 + x, y, brownTex(x, y))
-                setPx(60 + x, y, hoofColor)
+                setPx(60 + x, y, hoofDark)
             }
         }
 
         // ============================================================
-        // 4. TORSO (12w x 10h x 18l) in y = 16..51
+        // 4. TORSO (12w x 10h x 18l) in y = 16..45
         // ============================================================
         // Top (+Y, 12x18) at (0, 16)
         for (y in 0 until 18) {
             for (x in 0 until 12) {
                 val isSpot = (x in 1..5 && y in 2..6) ||
-                    (x in 6..10 && y in 8..13) ||
+                    (x in 6..10 && y in 8..14) ||
                     (x in 0..3 && y in 12..16)
                 setPx(x, 16 + y, if (isSpot) whiteTex(x, y) else brownTex(x, y))
             }
@@ -209,11 +245,11 @@ object CowSkin {
         // Bottom (-Y, 12x18) at (12, 16)
         for (y in 0 until 18) {
             for (x in 0 until 12) {
-                val isSpot = (x in 2..8 && y in 4..11)
+                val isSpot = (x in 2..9 && y in 4..12)
                 setPx(12 + x, 16 + y, if (isSpot) whiteTex(x, y) else brownTex(x, y))
             }
         }
-        // Left flank (+X, 18x10) at (24, 16)
+        // East flank (+X, 18x10) at (24, 16)
         for (y in 0 until 10) {
             for (x in 0 until 18) {
                 val isSpot = (x in 2..7 && y in 1..6) ||
@@ -222,7 +258,7 @@ object CowSkin {
                 setPx(24 + x, 16 + y, if (isSpot) whiteTex(x, y) else brownTex(x, y))
             }
         }
-        // Right flank (-X, 18x10) at (42, 16)
+        // West flank (-X, 18x10) at (42, 16)
         for (y in 0 until 10) {
             for (x in 0 until 18) {
                 val isSpot = (x in 3..8 && y in 2..7) ||
@@ -234,7 +270,7 @@ object CowSkin {
         // Front chest (+Z, 12x10) at (0, 36)
         for (y in 0 until 10) {
             for (x in 0 until 12) {
-                val isSpot = (x in 3..7 && y in 2..7)
+                val isSpot = (x in 3..8 && y in 2..7)
                 setPx(x, 36 + y, if (isSpot) whiteTex(x, y) else brownTex(x, y))
             }
         }
@@ -246,7 +282,47 @@ object CowSkin {
             }
         }
 
-        bmp.setPixels(pixels, 0, SKIN_SIZE, 0, 0, SKIN_SIZE, SKIN_SIZE)
-        return bmp
+        // ============================================================
+        // 5. NEW REDESIGNED 3D ANATOMY PARTS IN y = 48..55
+        // ============================================================
+        // Protruding 3D Snout / Muzzle (0, 48, 6x4)
+        for (y in 0 until 4) {
+            for (x in 0 until 6) {
+                val isNostril = (y == 1 && (x == 1 || x == 4))
+                val c = when {
+                    isNostril -> nostril
+                    y == 0 -> snoutLight
+                    y == 3 -> snoutShade
+                    else -> snoutBase
+                }
+                setPx(x, 48 + y, c)
+            }
+        }
+
+        // Flared 3D Ears (8, 48, 4x4)
+        for (y in 0 until 4) {
+            for (x in 0 until 4) {
+                val isInner = (x in 1..2 && y in 1..2)
+                setPx(8 + x, 48 + y, if (isInner) earInner else brownDark)
+            }
+        }
+
+        // Swishing 3D Tail with dark tuft (14, 48, 4x8)
+        for (y in 0 until 8) {
+            for (x in 0 until 4) {
+                val c = when {
+                    y >= 6 -> hoofDark
+                    y == 5 -> brownDeep
+                    else -> brownTex(x, y)
+                }
+                setPx(14 + x, 48 + y, c)
+            }
+        }
+
+        // Subtle glint highlight on front eye iris pixels so they catch the light cleanly
+        setPx(7, 9, eyeGlint)
+        setPx(12, 9, eyeGlint)
+
+        return pixels
     }
 }

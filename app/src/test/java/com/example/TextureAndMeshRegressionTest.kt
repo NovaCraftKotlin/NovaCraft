@@ -3,14 +3,18 @@ package com.example
 import com.example.game.engine.BlockType
 import com.example.game.engine.Chunk
 import com.example.game.engine.CowEntity
+import com.example.game.engine.CowSkin
 import com.example.game.engine.CraftingRecipes
 import com.example.game.engine.ExtrudedItemMesh
+import com.example.game.engine.GameSound
+import com.example.game.engine.GameSoundEngine
 import com.example.game.engine.InventoryHelper
 import com.example.game.engine.ItemStack
 import com.example.game.engine.MobManager
 import com.example.game.engine.ParticleSystem
 import com.example.game.engine.Player
 import com.example.game.engine.PlayerProfileManager
+import com.example.game.engine.SteveSkin
 import com.example.game.engine.TextureAtlas
 import com.example.game.engine.VoxelWorld
 import org.junit.Assert.assertEquals
@@ -23,7 +27,7 @@ class TextureAndMeshRegressionTest {
 
     @Test
     fun textureAtlas_tiles_and_subUV_bounds_are_valid() {
-        assertEquals(117, TextureAtlas.TOTAL_TILES)
+        assertEquals(118, TextureAtlas.TOTAL_TILES)
         for (tileIndex in 0 until TextureAtlas.TOTAL_TILES) {
             val pixels = TextureAtlas.getTilePixels(tileIndex)
             assertEquals("Tile $tileIndex must be 16x16", 256, pixels.size)
@@ -51,8 +55,8 @@ class TextureAndMeshRegressionTest {
     fun textureAtlas_craftingTableTop_swords_and_redstoneWire_are_clean() {
         val craftingTop = TextureAtlas.getTilePixels(BlockType.CRAFTING_TABLE.topTex)
         assertEquals(256, craftingTop.size)
-        assertEquals(craftingTop[5 * 16 + 7], craftingTop[10 * 16 + 7])
-        assertEquals(craftingTop[7 * 16 + 5], craftingTop[7 * 16 + 10])
+        assertTrue("Crafting top pixels should be opaque", craftingTop.all { (it ushr 24) == 255 })
+        assertTrue("Crafting top should have varied wood and 3x3 grid tones", craftingTop.toSet().size > 4)
 
         val wireOff = TextureAtlas.getTilePixels(TextureAtlas.TILE_REDSTONE_WIRE_OFF)
         val borderColors = (0 until 16).map { wireOff[it] }.toSet()
@@ -336,6 +340,7 @@ class TextureAndMeshRegressionTest {
             BlockType.APPLE,
             BlockType.REDSTONE,
             BlockType.REPEATER,
+            BlockType.CHEST,
             BlockType.DIAMOND_PICKAXE
         )
 
@@ -367,6 +372,8 @@ class TextureAndMeshRegressionTest {
             BlockType.TORCH,
             BlockType.REDSTONE_TORCH,
             BlockType.LEVER,
+            BlockType.REPEATER,
+            BlockType.CHEST,
             BlockType.OAK_DOOR,
             BlockType.OAK_TRAPDOOR,
             BlockType.OAK_FENCE,
@@ -388,5 +395,194 @@ class TextureAndMeshRegressionTest {
                 assertTrue("v in [0,1]", floats[base + 7] in 0f..1f)
             }
         }
+    }
+
+    @Test
+    fun defaultSteveSkin_14w07aAtlas_and_gameSoundEngine_areValid() {
+        val skinPixels = SteveSkin.getDefaultPixels()
+        assertEquals(64 * 64, skinPixels.size)
+        // Face eye/skin region (x=9, y=12) and cyan shirt region (x=20, y=20) should be opaque
+        assertEquals(255, skinPixels[12 * 64 + 9] ushr 24)
+        assertEquals(255, skinPixels[20 * 64 + 20] ushr 24)
+        // Top-left outer transparent hat corner (x=0, y=0) or blank quadrant (x=0, y=40)
+        assertEquals(0, skinPixels[40 * 64 + 0] ushr 24)
+
+        val atlasSamples = listOf(
+            BlockType.GRASS.topTex,
+            BlockType.STONE.topTex,
+            BlockType.DIAMOND_ORE.topTex,
+            BlockType.TNT.sideTex
+        )
+        for (tile in atlasSamples) {
+            val tilePixels = TextureAtlas.getTilePixels(tile)
+            assertEquals(256, tilePixels.size)
+            assertTrue("Tile $tile should have opaque pixels", tilePixels.all { (it ushr 24) == 255 })
+            assertTrue("Tile $tile should contain authentic multi-tone art", tilePixels.toSet().size > 3)
+        }
+
+        // Verify all procedural sound effects and their multi-variants synthesize valid PCM & RIFF/WAVE headers
+        for (sound in GameSound.values()) {
+            for (v in 0 until sound.variantCount) {
+                val samples = GameSoundEngine.synthesizeSamples(sound, variant = v)
+                assertTrue("${sound.name} v$v should synthesize samples", samples.isNotEmpty())
+                val wav = GameSoundEngine.buildWavBytes(samples)
+                assertTrue("${sound.name} v$v WAV header length >= 44", wav.size >= 44 + samples.size * 2)
+                assertEquals('R'.code.toByte(), wav[0])
+                assertEquals('I'.code.toByte(), wav[1])
+                assertEquals('F'.code.toByte(), wav[2])
+                assertEquals('F'.code.toByte(), wav[3])
+                assertEquals('W'.code.toByte(), wav[8])
+                assertEquals('A'.code.toByte(), wav[9])
+                assertEquals('V'.code.toByte(), wav[10])
+                assertEquals('E'.code.toByte(), wav[11])
+            }
+        }
+
+        // Verify material sound mapping across blocks
+        assertEquals(GameSound.STEP_GRASS, GameSoundEngine.stepSoundFor(BlockType.GRASS))
+        assertEquals(GameSound.STEP_STONE, GameSoundEngine.stepSoundFor(BlockType.STONE))
+        assertEquals(GameSound.STEP_WOOD, GameSoundEngine.stepSoundFor(BlockType.WOOD_PLANKS))
+        assertEquals(GameSound.STEP_SAND, GameSoundEngine.stepSoundFor(BlockType.SAND))
+        assertEquals(GameSound.STEP_GLASS, GameSoundEngine.stepSoundFor(BlockType.GLASS))
+        assertEquals(GameSound.WADE_WATER, GameSoundEngine.stepSoundFor(BlockType.WATER))
+
+        assertEquals(GameSound.BREAK_GLASS, GameSoundEngine.breakSoundFor(BlockType.GLASS))
+        assertEquals(GameSound.BREAK_WOOD, GameSoundEngine.breakSoundFor(BlockType.OAK_DOOR))
+        assertEquals(GameSound.BREAK_SAND, GameSoundEngine.breakSoundFor(BlockType.SAND))
+        assertEquals(GameSound.BREAK_STONE, GameSoundEngine.breakSoundFor(BlockType.BEDROCK))
+        assertEquals(GameSound.BREAK_LEAVES, GameSoundEngine.breakSoundFor(BlockType.OAK_LEAVES))
+
+        assertEquals(GameSound.PLACE_WOOD, GameSoundEngine.placeSoundFor(BlockType.CHEST))
+        assertEquals(GameSound.PLACE_SAND, GameSoundEngine.placeSoundFor(BlockType.SAND))
+        assertEquals(GameSound.PLACE_STONE, GameSoundEngine.placeSoundFor(BlockType.COBBLESTONE))
+        assertEquals(GameSound.PLACE_GRASS, GameSoundEngine.placeSoundFor(BlockType.DIRT))
+    }
+
+    @Test
+    fun redesignedCowSkin_and_cowSpawnEgg_workCleanly() {
+        val cowPixels = CowSkin.generateCowPixels()
+        assertEquals(64 * 64, cowPixels.size)
+        // Protruding 3D snout (1, 48), flared ears (9, 49), swishing tail (15, 50), and udder (33, 1)
+        assertEquals(255, cowPixels[48 * 64 + 1] ushr 24)
+        assertEquals(255, cowPixels[49 * 64 + 9] ushr 24)
+        assertEquals(255, cowPixels[50 * 64 + 15] ushr 24)
+        assertEquals(255, cowPixels[1 * 64 + 33] ushr 24)
+
+        assertTrue(BlockType.CREATIVE_INVENTORY.contains(BlockType.COW_SPAWN_EGG))
+        val eggTile = TextureAtlas.getTilePixels(TextureAtlas.TILE_COW_SPAWN_EGG)
+        assertEquals(256, eggTile.size)
+        assertTrue(eggTile.any { (it ushr 24) == 255 })
+        assertTrue(eggTile.any { (it ushr 24) == 0 })
+
+        val eggIcon = com.example.game.ui.renderIsometricBlockPixels(BlockType.COW_SPAWN_EGG, 32)
+        assertEquals(32 * 32, eggIcon.size)
+        assertTrue(eggIcon.any { (it ushr 24) >= 128 })
+
+        val eggMesh = ExtrudedItemMesh.build(BlockType.COW_SPAWN_EGG.sideTex, halfExtent = 0.145f, halfDepth = 0.013f)
+        assertTrue(eggMesh.vertexCount > 100)
+
+        val world = VoxelWorld(seed = 88L, worldType = "flat")
+        val mobManager = MobManager()
+        val groundY = world.getTopSolidBlockY(4, 4)
+        val spawned = mobManager.spawnCowAt(4.5f, (groundY + 1).toFloat(), 4.5f, yaw = 90f, world = world)
+        assertNotNull("Cow Spawn Egg should spawn a cow above flat ground", spawned)
+        assertEquals(1, mobManager.cows.size)
+        assertEquals(90f, spawned!!.yaw, 0.01f)
+    }
+
+    @Test
+    fun githubUpdateChecker_parsesReleasesAndComparesVersionsCorrectly() {
+        // Version extraction & semantic comparison
+        assertEquals(listOf(1, 1, 6), com.example.game.engine.GitHubUpdateChecker.extractVersionSegments("v1.1.6"))
+        assertEquals(listOf(1, 2, 0), com.example.game.engine.GitHubUpdateChecker.extractVersionSegments("NovaCraft 1.2.0-beta"))
+
+        assertTrue(com.example.game.engine.GitHubUpdateChecker.isRemoteNewer("1.1.5", "v1.1.6"))
+        assertTrue(com.example.game.engine.GitHubUpdateChecker.isRemoteNewer("1.1.5", "1.2"))
+        assertTrue(com.example.game.engine.GitHubUpdateChecker.isRemoteNewer("1.1.5", "v2.0.0"))
+        assertTrue(com.example.game.engine.GitHubUpdateChecker.isRemoteNewer("1.1.5", "1.1.5.1"))
+
+        assertFalse(com.example.game.engine.GitHubUpdateChecker.isRemoteNewer("1.1.5", "v1.1.5"))
+        assertFalse(com.example.game.engine.GitHubUpdateChecker.isRemoteNewer("1.1.5", "1.1.5.0"))
+        assertFalse(com.example.game.engine.GitHubUpdateChecker.isRemoteNewer("1.1.5", "v1.1.4"))
+        assertFalse(com.example.game.engine.GitHubUpdateChecker.isRemoteNewer("1.1.5", "v1.1.5-part4"))
+        assertTrue(com.example.game.engine.GitHubUpdateChecker.isRemoteNewer("1.1.5-part4", "1.1.5-part5"))
+
+        // Latest release JSON parsing & evaluation
+        val releaseJson = """
+            {
+              "tag_name": "v1.1.6",
+              "name": "NovaCraft 1.1.6",
+              "html_url": "https://github.com/NovaCraftKotlin/NovaCraft/releases/tag/v1.1.6",
+              "body": "## What's New\n- **New Biomes** & optimization",
+              "draft": false,
+              "prerelease": false
+            }
+        """.trimIndent()
+        val parsed = com.example.game.engine.GitHubUpdateChecker.parseLatestReleaseJson(releaseJson)
+        assertNotNull(parsed)
+        assertEquals("1.1.6", parsed!!.displayVersion)
+        assertEquals("https://github.com/NovaCraftKotlin/NovaCraft/releases/tag/v1.1.6", parsed.htmlUrl)
+        assertTrue(parsed.notesSummary.contains("New Biomes"))
+
+        val available = com.example.game.engine.GitHubUpdateChecker.evaluateRelease("1.1.5", parsed)
+        assertTrue(available is com.example.game.engine.UpdateCheckResult.UpdateAvailable)
+
+        val upToDate = com.example.game.engine.GitHubUpdateChecker.evaluateRelease("1.1.6", parsed)
+        assertTrue(upToDate is com.example.game.engine.UpdateCheckResult.UpToDate)
+
+        val unavailable = com.example.game.engine.GitHubUpdateChecker.evaluateRelease("1.1.5", null)
+        assertTrue(unavailable is com.example.game.engine.UpdateCheckResult.Unavailable)
+
+        // Draft releases ignored & list fallback prefers stable over prerelease
+        val listJson = """
+            [
+              {
+                "tag_name": "v9.9.9",
+                "name": "Draft Release",
+                "html_url": "https://evil.example.com/phish",
+                "draft": true,
+                "prerelease": false
+              },
+              {
+                "tag_name": "v1.2.0-beta",
+                "name": "Beta",
+                "html_url": "https://github.com/NovaCraftKotlin/NovaCraft/releases/tag/v1.2.0-beta",
+                "draft": false,
+                "prerelease": true
+              },
+              {
+                "tag_name": "v1.1.7",
+                "name": "NovaCraft 1.1.7",
+                "html_url": "https://github.com/NovaCraftKotlin/NovaCraft/releases/tag/v1.1.7",
+                "draft": false,
+                "prerelease": false
+              }
+            ]
+        """.trimIndent()
+        val listPicked = com.example.game.engine.GitHubUpdateChecker.parseReleasesListJson(listJson)
+        assertNotNull(listPicked)
+        assertEquals("1.1.7", listPicked!!.displayVersion)
+
+        // Sanitize untrusted URL back to official NovaCraftKotlin/NovaCraft releases URL
+        assertEquals(
+            com.example.game.engine.GitHubUpdateChecker.RELEASES_FALLBACK_URL,
+            com.example.game.engine.GitHubUpdateChecker.sanitizeReleaseUrl("https://evil.example.com/apk")
+        )
+    }
+
+    @Test
+    fun mainMenuRealTimeSky_mapsLocalHoursToDayAndNightAccurately() {
+        assertEquals(0.00f, com.example.game.engine.GameRenderer.computeRealTimeOfDay(6, 0, 0), 0.001f)
+        assertEquals(0.25f, com.example.game.engine.GameRenderer.computeRealTimeOfDay(12, 0, 0), 0.001f)
+        assertEquals(0.50f, com.example.game.engine.GameRenderer.computeRealTimeOfDay(18, 0, 0), 0.001f)
+        assertEquals(0.75f, com.example.game.engine.GameRenderer.computeRealTimeOfDay(0, 0, 0), 0.001f)
+        assertEquals(0.875f, com.example.game.engine.GameRenderer.computeRealTimeOfDay(3, 0, 0), 0.001f)
+        assertEquals(0.375f, com.example.game.engine.GameRenderer.computeRealTimeOfDay(15, 0, 0), 0.001f)
+
+        assertFalse(com.example.game.engine.GameRenderer.isRealTimeNight(0.25f)) // Noon
+        assertFalse(com.example.game.engine.GameRenderer.isRealTimeNight(0.125f)) // 09:00 AM
+        assertTrue(com.example.game.engine.GameRenderer.isRealTimeNight(0.75f)) // Midnight
+        assertTrue(com.example.game.engine.GameRenderer.isRealTimeNight(0.875f)) // 03:00 AM
+        assertTrue(com.example.game.engine.GameRenderer.isRealTimeNight(0.55f)) // Evening night
     }
 }

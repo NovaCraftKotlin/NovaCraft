@@ -267,7 +267,7 @@ enum class BlockType(
         id = 24,
         displayName = "Chest",
         isSolid = true,
-        isTransparent = false,
+        isTransparent = true,
         isFluid = false,
         lightLevel = 0,
         topTex = 42, bottomTex = 42, sideTex = 43, frontTex = 44,
@@ -397,7 +397,7 @@ enum class BlockType(
         topTex = 64, bottomTex = 66, sideTex = 63,
         uiColor = 0xFFA2A2A2,
         isPlaceable = true,
-        isFlatItemIcon = true
+        isFlatItemIcon = false
     ),
     REDSTONE_LAMP(
         id = 38,
@@ -845,6 +845,18 @@ enum class BlockType(
         uiColor = 0xFFE03A2E,
         isPlaceable = false,
         isFlatItemIcon = true
+    ),
+    COW_SPAWN_EGG(
+        id = 76,
+        displayName = "Cow Spawn Egg",
+        isSolid = false,
+        isTransparent = true,
+        isFluid = false,
+        lightLevel = 0,
+        topTex = 117, bottomTex = 117, sideTex = 117,
+        uiColor = 0xFF4B372A,
+        isPlaceable = false,
+        isFlatItemIcon = true
     );
 
     val maxStackSize: Int
@@ -973,7 +985,7 @@ enum class BlockType(
     /** Authentic MCPE block hardness destruction time in seconds */
     val breakTimeSec: Float
         get() = when (this) {
-            AIR, APPLE,
+            AIR, APPLE, COW_SPAWN_EGG,
             STICK, COAL, IRON_INGOT, GOLD_INGOT, DIAMOND,
             WOODEN_PICKAXE, STONE_PICKAXE, GOLDEN_PICKAXE, IRON_PICKAXE, DIAMOND_PICKAXE,
             WOODEN_SWORD, STONE_SWORD, GOLDEN_SWORD, IRON_SWORD, DIAMOND_SWORD,
@@ -1030,7 +1042,8 @@ enum class BlockType(
             WOODEN_PICKAXE, STONE_PICKAXE, GOLDEN_PICKAXE, IRON_PICKAXE, DIAMOND_PICKAXE,
             WOODEN_SWORD, STONE_SWORD, GOLDEN_SWORD, IRON_SWORD, DIAMOND_SWORD,
             FLINT_AND_STEEL,
-            APPLE
+            APPLE,
+            COW_SPAWN_EGG
         )
 
         /** Default 9 quick-access slots in the mobile hotbar (starts empty) */

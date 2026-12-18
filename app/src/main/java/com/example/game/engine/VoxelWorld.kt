@@ -80,6 +80,25 @@ class VoxelWorld(
     val SEA_LEVEL = 20
     val WORLD_RADIUS = 2 // -2..2 in chunk coords = 5x5 = 25 chunks (80x80 blocks)
 
+    companion object {
+        private val OPACITY_BY_ID = IntArray(256).apply {
+            for (i in indices) this[i] = 1
+            for (b in BlockType.values()) {
+                val idIdx = b.id.toInt() and 0xFF
+                this[idIdx] = when {
+                    b == BlockType.AIR -> 1
+                    !b.isTransparent -> 15
+                    b == BlockType.WATER ||
+                        b == BlockType.OAK_LEAVES ||
+                        b == BlockType.BIRCH_LEAVES ||
+                        b == BlockType.SPRUCE_LEAVES ||
+                        b == BlockType.DARK_OAK_LEAVES -> 2
+                    else -> 1
+                }
+            }
+        }
+    }
+
     init {
         if (!deferGeneration) {
             generateWorld()
@@ -237,24 +256,14 @@ class VoxelWorld(
                 }
             }
 
-            fun opacityOf(id: Byte): Int {
-                val b = BlockType.fromId(id)
-                if (b == BlockType.AIR) return 1
-                if (!b.isTransparent) return 15
-                return when {
-                    b == BlockType.WATER -> 2
-                    b == BlockType.OAK_LEAVES || b == BlockType.BIRCH_LEAVES ||
-                        b == BlockType.SPRUCE_LEAVES || b == BlockType.DARK_OAK_LEAVES -> 2
-                    else -> 1 // Glass, redstone, repeaters, torches, open air-like mechanisms
-                }
-            }
-
+            val opTable = OPACITY_BY_ID
             val queue = lightQueue?.takeIf { it.size == totalCells }
                 ?: IntArray(totalCells).also { lightQueue = it }
-            var head = 0
-            var tail = 0
+            val sliceStride = sizeXZ * sizeXZ
+            var head: Int
+            var tail: Int
 
-            // 2. Column downward sunlight + 3. SkyLight BFS (only when opaque/attenuating geometry changed)
+            // 2. Column downward sunlight + 3. SkyLight BFS (inlined primitive loops, zero boxing)
             if (runSky) {
                 head = 0
                 tail = 0
@@ -262,8 +271,8 @@ class VoxelWorld(
                     for (gx in 0 until sizeXZ) {
                         var light = 15
                         for (y in sizeY - 1 downTo 0) {
-                            val cellIdx = (y * sizeXZ + gz) * sizeXZ + gx
-                            val op = opacityOf(blockIds[cellIdx])
+                            val cellIdx = y * sliceStride + gz * sizeXZ + gx
+                            val op = opTable[blockIds[cellIdx].toInt() and 0xFF]
                             if (op >= 15) {
                                 light = 0
                                 skyOut[cellIdx] = 0
@@ -285,31 +294,77 @@ class VoxelWorld(
                     val curLight = skyOut[cur].toInt() and 0xFF
                     if (curLight <= 1) continue
 
-                    val y = cur / (sizeXZ * sizeXZ)
-                    val rem = cur % (sizeXZ * sizeXZ)
+                    val y = cur / sliceStride
+                    val rem = cur - y * sliceStride
                     val gz = rem / sizeXZ
-                    val gx = rem % sizeXZ
+                    val gx = rem - gz * sizeXZ
 
-                    fun tryPushSky(nx: Int, ny: Int, nz: Int, extraDrop: Int) {
-                        if (nx !in 0 until sizeXZ || nz !in 0 until sizeXZ || ny !in 0 until sizeY) return
-                        val nIdx = (ny * sizeXZ + nz) * sizeXZ + nx
-                        val op = opacityOf(blockIds[nIdx])
-                        if (op >= 15) return
-                        val target = curLight - maxOf(op, extraDrop)
-                        if (target > (skyOut[nIdx].toInt() and 0xFF)) {
-                            skyOut[nIdx] = target.toByte()
-                            if (target > 1 && tail < queue.size) {
-                                queue[tail++] = nIdx
+                    if (gx + 1 < sizeXZ) {
+                        val nIdx = cur + 1
+                        val op = opTable[blockIds[nIdx].toInt() and 0xFF]
+                        if (op < 15) {
+                            val target = curLight - op
+                            if (target > (skyOut[nIdx].toInt() and 0xFF)) {
+                                skyOut[nIdx] = target.toByte()
+                                if (target > 1 && tail < queue.size) queue[tail++] = nIdx
                             }
                         }
                     }
-
-                    tryPushSky(gx + 1, y, gz, 1)
-                    tryPushSky(gx - 1, y, gz, 1)
-                    tryPushSky(gx, y, gz + 1, 1)
-                    tryPushSky(gx, y, gz - 1, 1)
-                    tryPushSky(gx, y + 1, gz, 1)
-                    tryPushSky(gx, y - 1, gz, 1)
+                    if (gx > 0) {
+                        val nIdx = cur - 1
+                        val op = opTable[blockIds[nIdx].toInt() and 0xFF]
+                        if (op < 15) {
+                            val target = curLight - op
+                            if (target > (skyOut[nIdx].toInt() and 0xFF)) {
+                                skyOut[nIdx] = target.toByte()
+                                if (target > 1 && tail < queue.size) queue[tail++] = nIdx
+                            }
+                        }
+                    }
+                    if (gz + 1 < sizeXZ) {
+                        val nIdx = cur + sizeXZ
+                        val op = opTable[blockIds[nIdx].toInt() and 0xFF]
+                        if (op < 15) {
+                            val target = curLight - op
+                            if (target > (skyOut[nIdx].toInt() and 0xFF)) {
+                                skyOut[nIdx] = target.toByte()
+                                if (target > 1 && tail < queue.size) queue[tail++] = nIdx
+                            }
+                        }
+                    }
+                    if (gz > 0) {
+                        val nIdx = cur - sizeXZ
+                        val op = opTable[blockIds[nIdx].toInt() and 0xFF]
+                        if (op < 15) {
+                            val target = curLight - op
+                            if (target > (skyOut[nIdx].toInt() and 0xFF)) {
+                                skyOut[nIdx] = target.toByte()
+                                if (target > 1 && tail < queue.size) queue[tail++] = nIdx
+                            }
+                        }
+                    }
+                    if (y + 1 < sizeY) {
+                        val nIdx = cur + sliceStride
+                        val op = opTable[blockIds[nIdx].toInt() and 0xFF]
+                        if (op < 15) {
+                            val target = curLight - op
+                            if (target > (skyOut[nIdx].toInt() and 0xFF)) {
+                                skyOut[nIdx] = target.toByte()
+                                if (target > 1 && tail < queue.size) queue[tail++] = nIdx
+                            }
+                        }
+                    }
+                    if (y > 0) {
+                        val nIdx = cur - sliceStride
+                        val op = opTable[blockIds[nIdx].toInt() and 0xFF]
+                        if (op < 15) {
+                            val target = curLight - op
+                            if (target > (skyOut[nIdx].toInt() and 0xFF)) {
+                                skyOut[nIdx] = target.toByte()
+                                if (target > 1 && tail < queue.size) queue[tail++] = nIdx
+                            }
+                        }
+                    }
                 }
             }
 
@@ -327,7 +382,7 @@ class VoxelWorld(
                 val idRsBlock = BlockType.REDSTONE_BLOCK.id
 
                 for (y in 0 until sizeY) {
-                    val yBase = y * sizeXZ * sizeXZ
+                    val yBase = y * sliceStride
                     for (gz in 0 until sizeXZ) {
                         val wz = minW + gz
                         val rowBase = yBase + gz * sizeXZ
@@ -356,31 +411,77 @@ class VoxelWorld(
                     val curLight = blkOut[cur].toInt() and 0xFF
                     if (curLight <= 1) continue
 
-                    val y = cur / (sizeXZ * sizeXZ)
-                    val rem = cur % (sizeXZ * sizeXZ)
+                    val y = cur / sliceStride
+                    val rem = cur - y * sliceStride
                     val gz = rem / sizeXZ
-                    val gx = rem % sizeXZ
+                    val gx = rem - gz * sizeXZ
 
-                    fun tryPushBlock(nx: Int, ny: Int, nz: Int) {
-                        if (nx !in 0 until sizeXZ || nz !in 0 until sizeXZ || ny !in 0 until sizeY) return
-                        val nIdx = (ny * sizeXZ + nz) * sizeXZ + nx
-                        val op = opacityOf(blockIds[nIdx])
-                        if (op >= 15) return
-                        val target = curLight - op
-                        if (target > (blkOut[nIdx].toInt() and 0xFF)) {
-                            blkOut[nIdx] = target.toByte()
-                            if (target > 1 && tail < queue.size) {
-                                queue[tail++] = nIdx
+                    if (gx + 1 < sizeXZ) {
+                        val nIdx = cur + 1
+                        val op = opTable[blockIds[nIdx].toInt() and 0xFF]
+                        if (op < 15) {
+                            val target = curLight - op
+                            if (target > (blkOut[nIdx].toInt() and 0xFF)) {
+                                blkOut[nIdx] = target.toByte()
+                                if (target > 1 && tail < queue.size) queue[tail++] = nIdx
                             }
                         }
                     }
-
-                    tryPushBlock(gx + 1, y, gz)
-                    tryPushBlock(gx - 1, y, gz)
-                    tryPushBlock(gx, y, gz + 1)
-                    tryPushBlock(gx, y, gz - 1)
-                    tryPushBlock(gx, y + 1, gz)
-                    tryPushBlock(gx, y - 1, gz)
+                    if (gx > 0) {
+                        val nIdx = cur - 1
+                        val op = opTable[blockIds[nIdx].toInt() and 0xFF]
+                        if (op < 15) {
+                            val target = curLight - op
+                            if (target > (blkOut[nIdx].toInt() and 0xFF)) {
+                                blkOut[nIdx] = target.toByte()
+                                if (target > 1 && tail < queue.size) queue[tail++] = nIdx
+                            }
+                        }
+                    }
+                    if (gz + 1 < sizeXZ) {
+                        val nIdx = cur + sizeXZ
+                        val op = opTable[blockIds[nIdx].toInt() and 0xFF]
+                        if (op < 15) {
+                            val target = curLight - op
+                            if (target > (blkOut[nIdx].toInt() and 0xFF)) {
+                                blkOut[nIdx] = target.toByte()
+                                if (target > 1 && tail < queue.size) queue[tail++] = nIdx
+                            }
+                        }
+                    }
+                    if (gz > 0) {
+                        val nIdx = cur - sizeXZ
+                        val op = opTable[blockIds[nIdx].toInt() and 0xFF]
+                        if (op < 15) {
+                            val target = curLight - op
+                            if (target > (blkOut[nIdx].toInt() and 0xFF)) {
+                                blkOut[nIdx] = target.toByte()
+                                if (target > 1 && tail < queue.size) queue[tail++] = nIdx
+                            }
+                        }
+                    }
+                    if (y + 1 < sizeY) {
+                        val nIdx = cur + sliceStride
+                        val op = opTable[blockIds[nIdx].toInt() and 0xFF]
+                        if (op < 15) {
+                            val target = curLight - op
+                            if (target > (blkOut[nIdx].toInt() and 0xFF)) {
+                                blkOut[nIdx] = target.toByte()
+                                if (target > 1 && tail < queue.size) queue[tail++] = nIdx
+                            }
+                        }
+                    }
+                    if (y > 0) {
+                        val nIdx = cur - sliceStride
+                        val op = opTable[blockIds[nIdx].toInt() and 0xFF]
+                        if (op < 15) {
+                            val target = curLight - op
+                            if (target > (blkOut[nIdx].toInt() and 0xFF)) {
+                                blkOut[nIdx] = target.toByte()
+                                if (target > 1 && tail < queue.size) queue[tail++] = nIdx
+                            }
+                        }
+                    }
                 }
             }
 
@@ -913,7 +1014,11 @@ class VoxelWorld(
             }
 
             BlockType.REPEATER -> {
-                listOf(AabbBox(0.03f, 0f, 0.03f, 0.97f, 0.065f, 0.97f))
+                listOf(AabbBox(0.0f, 0f, 0.0f, 1.0f, 0.145f, 1.0f))
+            }
+
+            BlockType.CHEST -> {
+                listOf(AabbBox(0.0625f, 0f, 0.0625f, 0.9375f, 0.875f, 0.9375f))
             }
 
             BlockType.PRESSURE_PLATE -> {

@@ -85,7 +85,8 @@ object TextureAtlas {
     const val TILE_GOLD_PICKAXE = 114
     const val TILE_GOLD_SWORD = 115
     const val TILE_APPLE = 116
-    const val TOTAL_TILES = 117
+    const val TILE_COW_SPAWN_EGG = 117
+    const val TOTAL_TILES = 118
 
     @Volatile
     private var cachedBitmap: Bitmap? = null
@@ -248,6 +249,8 @@ object TextureAtlas {
     }
 
     private fun generateTilePixels(tileIndex: Int): IntArray {
+        Atlas14w07aData.getTileOrNull(tileIndex)?.let { return it }
+
         val p = IntArray(TILE_PIXELS * TILE_PIXELS)
         val rng = Random((tileIndex * 19937 + 777).toLong())
 
@@ -609,78 +612,43 @@ object TextureAtlas {
                     }
                 }
             }
-            16 -> { // 16: Steve cyan tunic sleeve with woven cuff
-                val baseCyan = rgb(0, 172, 172)
-                val darkCyan = rgb(0, 132, 134)
-                val lightCyan = rgb(26, 194, 194)
-                val cuffCyan = rgb(0, 108, 110)
+            16 -> { // 16: Steve sleeve sampled from uploaded classic Steve skin
+                val skin = DefaultSteveSkinData.PIXELS
                 for (y in 0 until TILE_PIXELS) {
+                    val sy = 20 + (y / 4)
                     for (x in 0 until TILE_PIXELS) {
-                        val n = coherentNoise(x, y, 1616)
-                        p[y * 16 + x] = when {
-                            y >= 14 -> cuffCyan
-                            n > 0.68f -> lightCyan
-                            n < 0.30f -> darkCyan
-                            else -> baseCyan
-                        }
+                        val sx = 44 + (x / 4)
+                        p[y * 16 + x] = skin[sy * 64 + sx]
                     }
                 }
             }
-            17 -> { // 17: Steve skin hand
-                val baseSkin = rgb(204, 146, 108)
-                val darkSkin = rgb(176, 118, 80)
-                val lightSkin = rgb(220, 164, 126)
-                val shadowSkin = rgb(152, 98, 64)
+            17 -> { // 17: Steve skin hand sampled from uploaded classic Steve skin
+                val skin = DefaultSteveSkinData.PIXELS
                 for (y in 0 until TILE_PIXELS) {
+                    val sy = 24 + (y / 2)
                     for (x in 0 until TILE_PIXELS) {
-                        p[y * 16 + x] = when {
-                            y in 6..7 && x % 4 == 0 -> shadowSkin
-                            y in 12..14 && x in 4..11 -> darkSkin
-                            coherentNoise(x, y, 1717) > 0.62f -> lightSkin
-                            else -> baseSkin
-                        }
+                        val sx = 44 + (x / 4)
+                        p[y * 16 + x] = skin[sy * 64 + sx]
                     }
                 }
             }
-            18 -> { // 18: Classic Steve Face
-                val hair = rgb(68, 43, 24)
-                val hairLight = rgb(88, 56, 32)
-                val skin = rgb(204, 146, 108)
-                val skinShade = rgb(176, 118, 80)
-                val eyeWhite = rgb(248, 248, 252)
-                val eyeIris = rgb(54, 66, 176)
-                val mouth = rgb(122, 68, 52)
+            18 -> { // 18: Classic Steve Face sampled 2x from uploaded 64x64 Steve skin
+                val skin = DefaultSteveSkinData.PIXELS
                 for (y in 0 until TILE_PIXELS) {
+                    val sy = 8 + (y / 2)
                     for (x in 0 until TILE_PIXELS) {
-                        val isHair = y <= 3 || (y == 4 && (x <= 1 || x >= 14))
-                        val isLeftEye = y in 8..9 && x in 3..5
-                        val isRightEye = y in 8..9 && x in 10..12
-                        val isIris = (y in 8..9 && x == 5) || (y in 8..9 && x == 10)
-                        val isNose = y in 10..11 && x in 7..8
-                        val isMouth = (y == 13 && x in 5..10) || (y == 12 && (x == 5 || x == 10))
-                        p[y * 16 + x] = when {
-                            isHair -> if ((x + y) % 3 == 0) hairLight else hair
-                            isIris -> eyeIris
-                            isLeftEye || isRightEye -> eyeWhite
-                            isNose -> skinShade
-                            isMouth -> mouth
-                            else -> skin
-                        }
+                        val sx = 8 + (x / 2)
+                        p[y * 16 + x] = skin[sy * 64 + sx]
                     }
                 }
             }
-            19 -> { // 19: Classic Denim Pants & Boots
-                val denimBase = rgb(46, 66, 158)
-                val denimDark = rgb(34, 48, 122)
-                val denimLight = rgb(66, 88, 188)
+            19 -> { // 19: Classic Denim Pants & Boots sampled from uploaded Steve skin
+                val skin = DefaultSteveSkinData.PIXELS
                 for (y in 0 until TILE_PIXELS) {
+                    val sy = 20 + ((y * 12) / TILE_PIXELS)
                     for (x in 0 until TILE_PIXELS) {
-                        p[y * 16 + x] = when {
-                            y >= 14 -> rgb(72, 72, 78)
-                            coherentNoise(x, y, 1919) > 0.65f -> denimLight
-                            coherentNoise(x, y, 1920) < 0.30f -> denimDark
-                            else -> denimBase
-                        }
+                        val sx = 4 + (x / 4)
+                        p[y * 16 + x] = skin[sy * 64 + sx]
                     }
                 }
             }
@@ -882,6 +850,7 @@ object TextureAtlas {
             TILE_GOLD_PICKAXE -> generatePickaxeTile(p, rgb(255, 250, 152), rgb(246, 204, 52), rgb(168, 114, 16))
             TILE_GOLD_SWORD -> generateSwordTile(p, rgb(255, 250, 152), rgb(246, 204, 52), rgb(168, 114, 16))
             TILE_APPLE -> generateAppleTile(p)
+            TILE_COW_SPAWN_EGG -> generateCowSpawnEggTile(p)
         }
         return p
     }
@@ -943,20 +912,25 @@ object TextureAtlas {
     }
 
     private fun generateChestTopTile(p: IntArray) {
-        val frame = rgb(66, 44, 18)
-        val trim = rgb(122, 84, 38)
-        val mid = rgb(168, 120, 56)
-        val light = rgb(190, 140, 72)
+        val outer = rgb(52, 32, 12)
+        val trim = rgb(108, 72, 32)
+        val bevel = rgb(188, 138, 68)
+        val mid = rgb(156, 110, 50)
+        val dark = rgb(126, 86, 38)
+        val rivet = rgb(88, 94, 104)
         for (y in 0 until TILE_PIXELS) {
             for (x in 0 until TILE_PIXELS) {
                 val isOuter = x == 0 || x == 15 || y == 0 || y == 15
+                val isCornerRivet = (x == 1 || x == 14) && (y == 1 || y == 14)
                 val isTrim = x == 1 || x == 14 || y == 1 || y == 14
-                val isGrain = (y == 5 || y == 10) && x in 2..13
+                val isPlankSeam = (y == 5 || y == 10) && x in 2..13
                 p[y * 16 + x] = when {
-                    isOuter -> frame
+                    isOuter -> outer
+                    isCornerRivet -> rivet
                     isTrim -> trim
-                    isGrain -> trim
-                    (x + y) % 4 == 0 -> light
+                    isPlankSeam -> dark
+                    y == 2 || x == 2 -> bevel
+                    (x + y) % 5 == 0 -> bevel
                     else -> mid
                 }
             }
@@ -964,17 +938,26 @@ object TextureAtlas {
     }
 
     private fun generateChestSideTile(p: IntArray) {
-        val frame = rgb(66, 44, 18)
-        val dark = rgb(122, 84, 38)
-        val mid = rgb(164, 116, 54)
-        val light = rgb(186, 136, 68)
+        val frame = rgb(52, 32, 12)
+        val seamDark = rgb(40, 24, 10)
+        val dark = rgb(118, 80, 34)
+        val mid = rgb(158, 112, 50)
+        val light = rgb(190, 140, 70)
+        val brassCorner = rgb(106, 112, 124)
         for (y in 0 until TILE_PIXELS) {
             for (x in 0 until TILE_PIXELS) {
-                val isBorder = x == 0 || x == 15 || y == 0 || y == 15 || y == 5
+                val isRim = x == 0 || x == 15 || y == 0 || y == 15
+                val isLidSeam = y == 5
+                val isLidShadow = y == 6 && x in 1..14
+                val isCornerStrap = (x == 1 || x == 14) && (y == 1 || y == 4 || y == 14)
                 p[y * 16 + x] = when {
-                    isBorder -> frame
-                    y == 1 || y == 6 -> light
+                    isLidSeam -> seamDark
+                    isRim -> frame
+                    isCornerStrap -> brassCorner
+                    isLidShadow -> dark
+                    y == 1 || (y == 7 && x in 2..13) -> light
                     y == 4 || y == 14 -> dark
+                    x % 5 == 0 -> dark
                     else -> mid
                 }
             }
@@ -982,23 +965,32 @@ object TextureAtlas {
     }
 
     private fun generateChestFrontTile(p: IntArray) {
-        val frame = rgb(66, 44, 18)
-        val dark = rgb(122, 84, 38)
-        val mid = rgb(164, 116, 54)
-        val light = rgb(186, 136, 68)
-        val latchRim = rgb(128, 134, 144)
-        val latchSilver = rgb(228, 232, 238)
+        val frame = rgb(52, 32, 12)
+        val seamDark = rgb(40, 24, 10)
+        val dark = rgb(118, 80, 34)
+        val mid = rgb(158, 112, 50)
+        val light = rgb(190, 140, 70)
+        val latchOuter = rgb(88, 94, 106)
+        val latchRim = rgb(154, 162, 174)
+        val latchSpec = rgb(236, 242, 248)
         for (y in 0 until TILE_PIXELS) {
             for (x in 0 until TILE_PIXELS) {
+                val isLatchSpec = x in 7..8 && y == 5
                 val isLatchCore = x in 7..8 && y in 5..6
-                val isLatch = x in 6..9 && y in 4..7
-                val isBorder = x == 0 || x == 15 || y == 0 || y == 15 || y == 5
+                val isLatchInner = x in 6..9 && y in 4..7
+                val isLatchFrame = x in 6..9 && y in 4..8
+                val isLidSeam = y == 5
+                val isBorder = x == 0 || x == 15 || y == 0 || y == 15
                 p[y * 16 + x] = when {
-                    isLatchCore -> latchSilver
-                    isLatch -> latchRim
+                    isLatchSpec -> latchSpec
+                    isLatchCore -> latchRim
+                    isLatchInner -> latchOuter
+                    isLatchFrame -> latchOuter
+                    isLidSeam -> seamDark
                     isBorder -> frame
-                    y == 1 || y == 6 -> light
-                    y == 4 || y == 14 -> dark
+                    y == 1 || y == 7 -> light
+                    y == 4 || y == 6 || y == 14 -> dark
+                    x % 5 == 0 -> dark
                     else -> mid
                 }
             }
@@ -1315,28 +1307,28 @@ object TextureAtlas {
 
     private fun generateRepeaterItemTile(p: IntArray) {
         val palette = mapOf(
-            'o' to rgb(44, 46, 52),
-            'd' to rgb(88, 92, 98),
-            'm' to rgb(146, 150, 158),
-            'l' to rgb(198, 202, 210),
-            'r' to rgb(156, 16, 16),
-            'g' to rgb(255, 62, 42),
-            's' to rgb(255, 208, 176)
+            'o' to rgb(38, 42, 50),
+            'd' to rgb(84, 90, 102),
+            'm' to rgb(146, 154, 168),
+            'l' to rgb(202, 210, 224),
+            'r' to rgb(172, 18, 18),
+            'g' to rgb(255, 68, 46),
+            's' to rgb(255, 222, 188)
         )
         val rows = arrayOf(
             "................",
-            "................",
-            ".....oooooo.....",
-            "....ollllllo....",
-            "...olllsslllo...",
-            "...ollmggmllo...",
-            "..ollmmrrmmllo..",
-            "..ollmrrrrrmmo..",
-            ".oollmmggmmmdoo.",
+            ".......oo.......",
+            "......osso......",
+            ".....olgglo.....",
+            "....olllrrlo....",
+            "...olllmggmlo...",
+            "..ollmmrssmmmo..",
+            "..ollmmrrmmmdo..",
+            ".oollmmggmmmmdo.",
             ".olllmmssmmmddo.",
-            ".ommmmdddddmddo.",
-            ".oddddddddddddo.",
-            "..oooooooooooo..",
+            ".ommmmddddddmdo.",
+            "..oddddddddddo..",
+            "...oooooooooo...",
             "................",
             "................",
             "................"
@@ -1345,16 +1337,17 @@ object TextureAtlas {
     }
 
     private fun generateRepeaterTopTile(p: IntArray, powered: Boolean) {
-        // Crisp 2D ground diode / repeater circuit plate with engraved directional chevron & copper-crimson trace
-        val rimOuter = rgb(58, 60, 66)
-        val rimInner = rgb(98, 102, 108)
-        val stoneLight = rgb(190, 194, 202)
-        val stoneMid = rgb(152, 156, 164)
-        val stoneDark = rgb(128, 132, 140)
-        val groove = rgb(54, 56, 62)
-        val traceRim = if (powered) rgb(172, 16, 14) else rgb(72, 12, 12)
-        val signal = if (powered) rgb(248, 34, 20) else rgb(104, 14, 14)
-        val signalGlow = if (powered) rgb(255, 198, 160) else rgb(138, 24, 22)
+        // Modern slate-stone diode circuit plate with glowing chevron, side delay notches & corner brass rivets
+        val rimOuter = rgb(48, 52, 60)
+        val rimInner = rgb(92, 98, 110)
+        val stoneLight = rgb(194, 200, 212)
+        val stoneMid = rgb(156, 162, 174)
+        val stoneDark = rgb(126, 132, 144)
+        val groove = rgb(46, 50, 58)
+        val rivet = rgb(186, 142, 68)
+        val traceRim = if (powered) rgb(184, 18, 16) else rgb(68, 12, 14)
+        val signal = if (powered) rgb(252, 42, 24) else rgb(108, 16, 16)
+        val signalGlow = if (powered) rgb(255, 214, 172) else rgb(148, 28, 24)
         for (y in 0 until TILE_PIXELS) {
             for (x in 0 until TILE_PIXELS) {
                 val isOuterRim = x == 0 || x == 15 || y == 0 || y == 15
@@ -1369,8 +1362,8 @@ object TextureAtlas {
                 val isCornerRivet = (x == 2 || x == 13) && (y == 2 || y == 13)
                 p[y * 16 + x] = when {
                     isOuterRim -> rimOuter
-                    isCornerRivet -> groove
-                    isDiodeBody -> if (powered) signalGlow else rgb(116, 36, 36)
+                    isCornerRivet -> rivet
+                    isDiodeBody -> if (powered) signalGlow else rgb(120, 34, 34)
                     isDiodeRim -> traceRim
                     isChannel -> if ((y + x) % 2 == 0) signalGlow else signal
                     isChannelRim || isTickNotch -> groove
@@ -1384,14 +1377,14 @@ object TextureAtlas {
     }
 
     private fun generateRepeaterSideTile(p: IntArray) {
-        val rim = rgb(62, 64, 70)
-        val dark = rgb(94, 96, 102)
-        val mid = rgb(144, 148, 154)
-        val topBevel = rgb(192, 196, 202)
+        val rim = rgb(52, 56, 64)
+        val dark = rgb(90, 95, 106)
+        val mid = rgb(148, 154, 166)
+        val topBevel = rgb(198, 204, 216)
         for (y in 0 until TILE_PIXELS) {
             for (x in 0 until TILE_PIXELS) {
                 p[y * 16 + x] = when {
-                    y == 0 -> topBevel
+                    y == 0 || y == 12 -> topBevel
                     y == 15 || x == 0 || x == 15 -> rim
                     y % 4 == 3 -> dark
                     else -> mid
@@ -1615,52 +1608,57 @@ object TextureAtlas {
     private fun generateTorchItemTile(p: IntArray, redstone: Boolean) {
         val palette = if (redstone) {
             mapOf(
-                'g' to rgb(255, 222, 172),
-                'f' to rgb(252, 36, 26),
-                'd' to rgb(152, 14, 14),
-                'w' to rgb(142, 96, 50),
-                'b' to rgb(88, 58, 28)
+                'g' to rgb(255, 240, 196),
+                'f' to rgb(255, 48, 34),
+                'd' to rgb(166, 14, 14),
+                'w' to rgb(156, 106, 56),
+                'b' to rgb(84, 52, 24),
+                'o' to rgb(54, 32, 14)
             )
         } else {
             mapOf(
-                'g' to rgb(255, 252, 202),
+                'g' to rgb(255, 254, 214),
                 'f' to rgb(255, 198, 56),
-                'd' to rgb(226, 122, 26),
-                'w' to rgb(152, 104, 54),
-                'b' to rgb(94, 62, 28)
+                'd' to rgb(228, 114, 22),
+                'w' to rgb(164, 112, 58),
+                'b' to rgb(92, 58, 26),
+                'o' to rgb(58, 36, 14)
             )
         }
         val rows = arrayOf(
             "................",
-            "................",
             ".......dd.......",
             "......dggd......",
-            "......dgfd......",
+            ".....dggggd.....",
+            ".....dgffgd.....",
             "......dffd......",
-            ".......wb.......",
-            ".......wb.......",
-            ".......wb.......",
-            ".......wb.......",
-            ".......wb.......",
-            ".......wb.......",
-            ".......wb.......",
-            ".......bb.......",
-            "................",
+            "......owbo......",
+            "......owbo......",
+            "......owbo......",
+            "......owbo......",
+            "......owbo......",
+            "......owbo......",
+            "......owbo......",
+            "......obbo......",
+            ".......oo.......",
             "................"
         )
         drawSpriteRows(p, rows, palette)
     }
 
     private fun generateTorch3DTile(p: IntArray) {
-        val wood = rgb(142, 96, 50)
-        val woodDark = rgb(90, 58, 28)
-        val flameCore = rgb(255, 250, 194)
-        val flameOuter = rgb(255, 182, 42)
+        val wood = rgb(152, 104, 54)
+        val woodLight = rgb(182, 132, 74)
+        val woodDark = rgb(88, 56, 26)
+        val flameCore = rgb(255, 252, 206)
+        val flameOuter = rgb(255, 178, 38)
         for (y in 0 until TILE_PIXELS) {
             for (x in 0 until TILE_PIXELS) {
                 p[y * 16 + x] = when {
                     y < 4 -> if (x in 7..8 && y in 1..2) flameCore else flameOuter
-                    x == 6 || x == 9 || (x + y) % 3 == 0 -> woodDark
+                    x == 6 || x == 9 -> woodDark
+                    x == 7 -> woodLight
+                    (x + y) % 3 == 0 -> woodDark
                     else -> wood
                 }
             }
@@ -1669,26 +1667,27 @@ object TextureAtlas {
 
     private fun generateLeverItemTile(p: IntArray) {
         val palette = mapOf(
-            'c' to rgb(126, 128, 134),
-            'd' to rgb(74, 76, 80),
-            'w' to rgb(158, 110, 58),
-            'b' to rgb(98, 64, 30),
-            'r' to rgb(214, 38, 38)
+            'c' to rgb(138, 144, 154),
+            'l' to rgb(182, 188, 198),
+            'd' to rgb(66, 70, 78),
+            'w' to rgb(172, 118, 62),
+            'b' to rgb(104, 66, 30),
+            'r' to rgb(242, 42, 34)
         )
         val rows = arrayOf(
             "................",
-            "................",
-            "..........ww....",
-            ".........wbw....",
+            ".........rrr....",
+            ".........rwr....",
             "........wbw.....",
             ".......wbw......",
             "......wbw.......",
             ".....wbw........",
-            ".....rb.........",
-            "...ddcccdd......",
-            "..dcccccccd.....",
-            "..dcddccddc.....",
-            "..ddddddddd.....",
+            "....wbw.........",
+            "....rb..........",
+            "..ddlllldd......",
+            ".dclllllccd.....",
+            ".dcddccddcc.....",
+            ".dddddddddd.....",
             "................",
             "................",
             "................"
@@ -1698,9 +1697,9 @@ object TextureAtlas {
 
     private fun generateLeverStickTile(p: IntArray) {
         val dark = rgb(86, 58, 28)
-        val mid = rgb(142, 98, 50)
-        val tip = rgb(192, 54, 44)
-        val tipRim = rgb(132, 30, 24)
+        val mid = rgb(148, 102, 52)
+        val tip = rgb(224, 56, 44)
+        val tipRim = rgb(142, 26, 22)
         for (y in 0 until TILE_PIXELS) {
             for (x in 0 until TILE_PIXELS) {
                 p[y * 16 + x] = when {
@@ -1714,10 +1713,10 @@ object TextureAtlas {
 
     private fun generateButtonItemTile(p: IntArray) {
         val palette = mapOf(
-            'd' to rgb(68, 70, 74),
-            'm' to rgb(126, 128, 134),
-            'l' to rgb(170, 174, 180),
-            's' to rgb(96, 98, 104)
+            'd' to rgb(58, 62, 70),
+            'm' to rgb(132, 138, 148),
+            'l' to rgb(192, 198, 210),
+            's' to rgb(96, 100, 110)
         )
         val rows = arrayOf(
             "................",
@@ -1742,10 +1741,10 @@ object TextureAtlas {
 
     private fun generatePressurePlateItemTile(p: IntArray) {
         val palette = mapOf(
-            'd' to rgb(84, 60, 32),
-            'l' to rgb(190, 150, 94),
-            'm' to rgb(160, 122, 70),
-            's' to rgb(128, 92, 50)
+            'd' to rgb(76, 52, 24),
+            'l' to rgb(206, 162, 98),
+            'm' to rgb(172, 130, 74),
+            's' to rgb(132, 94, 48)
         )
         val rows = arrayOf(
             "................",
@@ -1991,23 +1990,24 @@ object TextureAtlas {
 
     private fun generateStickTile(p: IntArray) {
         val palette = mapOf(
-            'd' to rgb(72, 46, 20),
-            'm' to rgb(140, 96, 50),
-            'l' to rgb(180, 134, 76)
+            'd' to rgb(64, 38, 16),
+            'm' to rgb(144, 96, 46),
+            'l' to rgb(196, 146, 82),
+            's' to rgb(222, 174, 108)
         )
         val rows = arrayOf(
             "................",
             ".............dd.",
-            "............dld.",
+            "............dsd.",
             "...........dlmd.",
             "..........dlmd..",
-            ".........dlmd...",
+            ".........dsmd...",
             "........dlmd....",
             ".......dlmd.....",
-            "......dlmd......",
+            "......dsmd......",
             ".....dlmd.......",
             "....dlmd........",
-            "...dlmd.........",
+            "...dsmd.........",
             "..dlmd..........",
             "..dmd...........",
             "..dd............",
@@ -2018,10 +2018,10 @@ object TextureAtlas {
 
     private fun generateCoalTile(p: IntArray) {
         val palette = mapOf(
-            'k' to rgb(18, 18, 22),
-            'd' to rgb(38, 40, 46),
-            'm' to rgb(60, 62, 68),
-            'l' to rgb(90, 92, 102)
+            'k' to rgb(16, 16, 20),
+            'd' to rgb(36, 38, 46),
+            'm' to rgb(62, 66, 76),
+            'l' to rgb(104, 110, 124)
         )
         val rows = arrayOf(
             "................",
@@ -2045,20 +2045,21 @@ object TextureAtlas {
     }
 
     private fun generateIngotTile(p: IntArray, light: Int, mid: Int, dark: Int, outline: Int) {
-        val palette = mapOf('o' to outline, 'l' to light, 'm' to mid, 'd' to dark)
+        val gleam = shadeColor(light, 1.08f)
+        val palette = mapOf('o' to outline, 'g' to gleam, 'l' to light, 'm' to mid, 'd' to dark)
         val rows = arrayOf(
             "................",
             "................",
-            "................",
             "......oooooo....",
-            "....oolllllo....",
-            "...ollllmmmo....",
-            "..olllmmmdmo....",
-            "..ommmmddmmo....",
-            "..ommmdddmo.....",
-            "..oddddmdo......",
-            "...oddddo.......",
-            "....oooo........",
+            "....oolgggllo...",
+            "...olgglllmmmo..",
+            "..ollmmmmddmdo..",
+            "..ommmmddmmddo..",
+            "..ommmdddmdmo...",
+            "..odddmdmdmo....",
+            "...oddddddo.....",
+            "....oooooo......",
+            "................",
             "................",
             "................",
             "................",
@@ -2069,24 +2070,25 @@ object TextureAtlas {
 
     private fun generateDiamondTile(p: IntArray) {
         val palette = mapOf(
-            'o' to rgb(22, 122, 122),
-            'l' to rgb(190, 255, 254),
-            'm' to rgb(74, 236, 232),
-            'd' to rgb(34, 182, 182)
+            'o' to rgb(16, 108, 118),
+            's' to rgb(228, 255, 255),
+            'l' to rgb(168, 252, 252),
+            'm' to rgb(58, 232, 230),
+            'd' to rgb(24, 172, 182)
         )
         val rows = arrayOf(
             "................",
-            "................",
             ".....oooooo.....",
-            "...oolllllmoo...",
-            "..ollllmmmmmmo..",
-            "..ollmmmmmmmmo..",
-            "..ommmmmmdmmmo..",
-            "..ommmdddddmmo..",
+            "...oollsslloo...",
+            "..ollssmmmmmdo..",
+            "..olsmmmmmmmmo..",
+            "..olmmmmmddmmo..",
+            "..ommmmddddmmo..",
             "...oddddddddo...",
             "....oddddddo....",
             ".....oddddo.....",
-            "......oooo......",
+            "......oddo......",
+            ".......oo.......",
             "................",
             "................",
             "................",
@@ -2096,25 +2098,27 @@ object TextureAtlas {
     }
 
     private fun generatePickaxeTile(p: IntArray, headLight: Int, headMid: Int, headDark: Int) {
+        val headEdge = shadeColor(headLight, 1.06f)
         val palette = mapOf(
+            'g' to headEdge,
             'h' to headLight,
             'm' to headMid,
             'd' to headDark,
-            'c' to rgb(104, 110, 118),
+            'c' to rgb(124, 132, 144),
             'w' to rgb(172, 118, 62),
-            'l' to rgb(202, 146, 84),
-            'b' to rgb(82, 52, 24)
+            'l' to rgb(206, 152, 88),
+            'b' to rgb(74, 46, 20)
         )
-        // Sculpted curved pickaxe with beveled cutting edge, collar ferrule & pommel grip
+        // Modern sculpted curved pickaxe with bright cutting edge, metallic ferrule collar & wrapped pommel
         val rows = arrayOf(
             "................",
-            "....ddddddd.....",
-            "...dhhhhhhmdd...",
-            "...dhhmmmmmhhd..",
-            "....dd...dmmhhd.",
+            "....ddddddddd...",
+            "...dggggghhmmd..",
+            "...dghmmmmmmhhd.",
+            "....dd...dmmghd.",
             ".........dwcmmd.",
             "........dwlb.mmd",
-            ".......dwlb..ddd",
+            ".......dwlb..dmd",
             "......dwlb....d.",
             ".....dwlb.......",
             "....dwlb........",
@@ -2128,21 +2132,23 @@ object TextureAtlas {
     }
 
     private fun generateSwordTile(p: IntArray, bladeLight: Int, bladeMid: Int, bladeDark: Int) {
+        val bladeSpec = shadeColor(bladeLight, 1.08f)
         val palette = mapOf(
+            's' to bladeSpec,
             'l' to bladeLight,
             'm' to bladeMid,
             'd' to bladeDark,
-            'g' to rgb(76, 50, 26),
-            'h' to rgb(156, 112, 60),
-            'w' to rgb(188, 134, 72),
-            'p' to rgb(124, 86, 44)
+            'g' to rgb(66, 44, 22),
+            'h' to rgb(164, 118, 64),
+            'w' to rgb(202, 144, 80),
+            'p' to rgb(132, 92, 48)
         )
         // Keep (0,12) and (3,15) alpha 0 and (4,11) opaque per regression test
         val rows = arrayOf(
             "................",
             "............ddd.",
-            "...........dllld",
-            "..........dlmll.",
+            "...........dlsld",
+            "..........dlmsl.",
             ".........dlmmd..",
             "........dlmmd...",
             ".......dlmmd....",
@@ -2161,19 +2167,20 @@ object TextureAtlas {
 
     private fun generateAppleTile(p: IntArray) {
         val palette = mapOf(
-            'o' to rgb(108, 12, 12),
-            'd' to rgb(168, 22, 20),
-            'r' to rgb(228, 44, 34),
-            'l' to rgb(255, 98, 78),
-            's' to rgb(255, 208, 194),
-            'b' to rgb(104, 66, 30),
-            'g' to rgb(88, 172, 48)
+            'o' to rgb(96, 10, 14),
+            'd' to rgb(164, 18, 22),
+            'r' to rgb(230, 40, 34),
+            'l' to rgb(255, 96, 74),
+            's' to rgb(255, 224, 206),
+            'b' to rgb(104, 64, 28),
+            'g' to rgb(76, 184, 52),
+            'k' to rgb(42, 124, 28)
         )
         val rows = arrayOf(
             "................",
             "........bb......",
-            ".......bbgg.....",
-            ".....ooob.gg....",
+            ".......bbggk....",
+            ".....ooob.ggk...",
             "....orllooo.....",
             "...orlssrrro....",
             "..orlsrrrrrdo...",
@@ -2192,11 +2199,12 @@ object TextureAtlas {
 
     private fun generateFlintAndSteelTile(p: IntArray) {
         val palette = mapOf(
-            'o' to rgb(42, 44, 48),
-            's' to rgb(222, 228, 236),
-            'g' to rgb(138, 144, 154),
-            'f' to rgb(60, 62, 66),
-            'k' to rgb(28, 28, 32)
+            'o' to rgb(38, 42, 48),
+            's' to rgb(232, 238, 246),
+            'g' to rgb(144, 152, 166),
+            'f' to rgb(66, 68, 74),
+            'k' to rgb(28, 30, 34),
+            'y' to rgb(255, 198, 72)
         )
         val rows = arrayOf(
             "................",
@@ -2205,8 +2213,8 @@ object TextureAtlas {
             ".....ossggsso...",
             "....ossg..gso...",
             "....osg...gso...",
-            "....oo....gso...",
-            ".........gso....",
+            "....oo..y.gso...",
+            "........ygso....",
             "..kkk...gso.....",
             ".kffk..ooo......",
             ".kffkf..........",
@@ -2221,10 +2229,10 @@ object TextureAtlas {
 
     private fun generateSlimeballTile(p: IntArray) {
         val palette = mapOf(
-            'o' to rgb(54, 122, 34),
-            'd' to rgb(94, 178, 58),
-            'm' to rgb(132, 220, 90),
-            'l' to rgb(190, 248, 148)
+            'o' to rgb(46, 118, 32),
+            'd' to rgb(88, 178, 56),
+            'm' to rgb(134, 224, 90),
+            'l' to rgb(202, 252, 158)
         )
         val rows = arrayOf(
             "................",
@@ -2249,10 +2257,10 @@ object TextureAtlas {
 
     private fun generateGunpowderTile(p: IntArray, rng: Random) {
         val palette = mapOf(
-            'o' to rgb(52, 54, 58),
-            'd' to rgb(88, 90, 96),
-            'm' to rgb(126, 128, 134),
-            'l' to rgb(168, 170, 178)
+            'o' to rgb(44, 46, 52),
+            'd' to rgb(82, 86, 94),
+            'm' to rgb(126, 130, 140),
+            'l' to rgb(178, 182, 192)
         )
         val rows = arrayOf(
             "................",
@@ -2275,7 +2283,7 @@ object TextureAtlas {
         drawSpriteRows(p, rows, palette)
         for (i in p.indices) {
             if ((p[i] ushr 24) > 0 && rng.nextInt(7) == 0) {
-                p[i] = rgb(142, 144, 150)
+                p[i] = rgb(146, 150, 158)
             }
         }
     }
@@ -2373,6 +2381,36 @@ object TextureAtlas {
             ".owdo......owdo.",
             ".oooo......oooo.",
             "................"
+        )
+        drawSpriteRows(p, rows, palette)
+    }
+
+    private fun generateCowSpawnEggTile(p: IntArray) {
+        val palette = mapOf(
+            'o' to rgb(32, 22, 15),     // Deep dark-brown shell outline
+            'd' to rgb(54, 38, 26),     // Shaded chocolate shell
+            'b' to rgb(76, 55, 38),     // Mid chestnut cow shell
+            'l' to rgb(104, 77, 54),    // Warm shell highlight
+            'w' to rgb(236, 232, 222),  // Creamy dairy spot bright
+            's' to rgb(202, 196, 184)   // Shaded dairy spot
+        )
+        val rows = arrayOf(
+            "......oooo......",
+            "....oobbbboo....",
+            "...oblbbbbwwo...",
+            "..obllbbwwwsso..",
+            "..obbbwwwwsbbo..",
+            ".obbbwwwwbbdddo.",
+            ".obbbwwbbbbssbo.",
+            ".obwwbbbbwwssso.",
+            ".owwsbbbbbwssdo.",
+            ".owsbbbbbbbbddo.",
+            ".obbbbwwwwwbddo.",
+            ".odbbwwwwssdddo.",
+            "..odbbwwssdddo..",
+            "..oddbbbbddddo..",
+            "...oddddddddo...",
+            ".....oooooo....."
         )
         drawSpriteRows(p, rows, palette)
     }

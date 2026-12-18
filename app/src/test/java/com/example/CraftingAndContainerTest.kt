@@ -454,41 +454,141 @@ class CraftingAndContainerTest {
     }
 
     @Test
-    fun redstone_and_repeater_emit_flat_2d_ground_meshes() {
+    fun redstone_dust_is_flat_2d_and_repeater_and_chest_emit_3d_meshes() {
         val world = VoxelWorld(seed = 333L, worldType = "flat")
         val y = 4 // Grass top face sits at world y = 4.0f
         val lookUp = floatArrayOf(0f, 1f, 0f)
 
+        // 1. Redstone dust stays flat 2D on the ground
         world.setBlock(2, y, 2, BlockType.REDSTONE)
         world.redstoneEngine.onPlayerPlacedBlock(2, y, 2, BlockType.REDSTONE, 0, 1, 0, 0f, lookUp, world)
         world.setBlock(3, y, 2, BlockType.REDSTONE)
         world.redstoneEngine.onPlayerPlacedBlock(3, y, 2, BlockType.REDSTONE, 0, 1, 0, 0f, lookUp, world)
-        world.setBlock(4, y, 2, BlockType.REPEATER)
-        world.redstoneEngine.onPlayerPlacedBlock(4, y, 2, BlockType.REPEATER, 0, 1, 0, -90f, floatArrayOf(1f, 0f, 0f), world)
 
         val chunk = world.getChunk(0, 0)!!
         chunk.buildMesh(world)
-        val buf = chunk.opaqueBuffer!!
-        val floats = FloatArray(chunk.opaqueVertexCount * com.example.game.engine.Chunk.FLOATS_PER_VERTEX)
-        buf.position(0)
-        buf.get(floats)
+        val dustBuf = chunk.opaqueBuffer!!
+        val dustFloats = FloatArray(chunk.opaqueVertexCount * com.example.game.engine.Chunk.FLOATS_PER_VERTEX)
+        dustBuf.position(0)
+        dustBuf.get(dustFloats)
 
-        var flatVertsFound = 0
-        var maxElevatedY = 4.0f
+        var dustVertsFound = 0
+        var maxDustY = 4.0f
         for (v in 0 until chunk.opaqueVertexCount) {
             val base = v * com.example.game.engine.Chunk.FLOATS_PER_VERTEX
-            val vy = floats[base + 1]
-            val vu = floats[base + 6]
-            val vv = floats[base + 7]
+            val vy = dustFloats[base + 1]
+            val vu = dustFloats[base + 6]
+            val vv = dustFloats[base + 7]
             assertTrue("u must be in [0,1]", vu in 0f..1f)
             assertTrue("v must be in [0,1]", vv in 0f..1f)
             if (vy > 4.0005f) {
-                flatVertsFound++
-                if (vy > maxElevatedY) maxElevatedY = vy
+                dustVertsFound++
+                if (vy > maxDustY) maxDustY = vy
             }
         }
+        assertTrue("Expected flat 2D redstone dust vertices above ground", dustVertsFound >= 12)
+        assertTrue("2D redstone dust must stay flat on the ground (maxY=$maxDustY)", maxDustY <= 4.03f)
 
-        assertTrue("Expected flat 2D redstone & repeater vertices above ground", flatVertsFound >= 18)
-        assertTrue("2D redstone & repeater geometry must stay flat on the ground (maxY=$maxElevatedY)", maxElevatedY <= 4.03f)
+        // 2. Repeater emits full 3D slab + upright redstone torches
+        world.setBlock(5, y, 2, BlockType.REPEATER)
+        world.redstoneEngine.onPlayerPlacedBlock(5, y, 2, BlockType.REPEATER, 0, 1, 0, -90f, floatArrayOf(1f, 0f, 0f), world)
+        chunk.buildMesh(world)
+        val repBuf = chunk.opaqueBuffer!!
+        val repFloats = FloatArray(chunk.opaqueVertexCount * com.example.game.engine.Chunk.FLOATS_PER_VERTEX)
+        repBuf.position(0)
+        repBuf.get(repFloats)
+
+        var maxRepeaterY = 4.0f
+        for (v in 0 until chunk.opaqueVertexCount) {
+            val base = v * com.example.game.engine.Chunk.FLOATS_PER_VERTEX
+            val vx = repFloats[base]
+            val vy = repFloats[base + 1]
+            val vu = repFloats[base + 6]
+            val vv = repFloats[base + 7]
+            assertTrue("u must be in [0,1]", vu in 0f..1f)
+            assertTrue("v must be in [0,1]", vv in 0f..1f)
+            if (vx in 5.0f..6.0f && vy > maxRepeaterY) {
+                maxRepeaterY = vy
+            }
+        }
+        assertTrue("3D repeater must have upright slab and torches above 4.30 (got $maxRepeaterY)", maxRepeaterY >= 4.30f)
+
+        // 3. Static 3D Chest renders inset 14x14x14 geometry cleanly
+        world.setBlock(8, y, 4, BlockType.CHEST)
+        world.redstoneEngine.onPlayerPlacedBlock(8, y, 4, BlockType.CHEST, 0, 1, 0, 0f, floatArrayOf(0f, 0f, -1f), world)
+        chunk.buildMesh(world)
+        val chestBuf = chunk.opaqueBuffer!!
+        val chestFloats = FloatArray(chunk.opaqueVertexCount * com.example.game.engine.Chunk.FLOATS_PER_VERTEX)
+        chestBuf.position(0)
+        chestBuf.get(chestFloats)
+        var maxChestY = 4.0f
+        for (v in 0 until chunk.opaqueVertexCount) {
+            val base = v * com.example.game.engine.Chunk.FLOATS_PER_VERTEX
+            val vx = chestFloats[base]
+            val vy = chestFloats[base + 1]
+            val vz = chestFloats[base + 2]
+            if (vx in 8.0f..9.0f && vz in 4.0f..5.0f && vy > maxChestY) {
+                maxChestY = vy
+            }
+        }
+        assertTrue("Inset 3D chest top should be ~4.875 (got $maxChestY)", maxChestY in 4.86f..4.90f)
+    }
+
+    @Test
+    fun chest_and_piston_animations_interpolate_smoothly_and_repeater_isolates_air_gaps() {
+        val world = VoxelWorld(seed = 616L, worldType = "flat")
+        val y = 4
+        val player = Player(0f, 8f, 0f)
+        val lookUp = floatArrayOf(0f, 1f, 0f)
+
+        // Chest open & close lid animation
+        world.setBlock(2, y, 2, BlockType.CHEST)
+        world.containers.setChestOpen(2, y, 2, true, world)
+        assertTrue(world.containers.shouldRenderChestDynamically(2, y, 2))
+        assertTrue(world.containers.hasActiveChestAnimations())
+        repeat(6) {
+            world.containers.tickAnimations(0.04f, world)
+        }
+        assertTrue("Chest lid should open smoothly toward 86 deg", world.containers.getChestLidAngle(2, y, 2) >= 75f)
+
+        world.containers.setChestOpen(2, y, 2, false, world)
+        repeat(10) {
+            world.containers.tickAnimations(0.04f, world)
+        }
+        assertFalse("Closed chest returns to static mesh", world.containers.shouldRenderChestDynamically(2, y, 2))
+
+        // Piston extend & retract smooth animations
+        world.setBlock(4, y, 4, BlockType.PISTON)
+        world.redstoneEngine.onPlayerPlacedBlock(4, y, 4, BlockType.PISTON, 1, 0, 0, -90f, floatArrayOf(-1f, 0f, 0f), world)
+        world.setBlock(5, y, 4, BlockType.COBBLESTONE)
+        world.setBlock(4, y, 5, BlockType.LEVER)
+        world.redstoneEngine.onPlayerPlacedBlock(4, y, 5, BlockType.LEVER, 0, 1, 0, 0f, lookUp, world)
+
+        world.redstoneEngine.onInteractBlock(4, y, 5, BlockType.AIR, world)
+        assertTrue("Piston extension should trigger active smooth animation", world.redstoneEngine.hasActivePistonAnimations())
+        repeat(6) {
+            world.redstoneEngine.tickPistonAnimations(0.04f, world)
+        }
+        assertFalse("Piston extension animation finishes cleanly", world.redstoneEngine.hasActivePistonAnimations())
+
+        world.redstoneEngine.onInteractBlock(4, y, 5, BlockType.AIR, world)
+        assertTrue("Piston retraction should trigger active smooth animation", world.redstoneEngine.hasActivePistonAnimations())
+        repeat(6) {
+            world.redstoneEngine.tickPistonAnimations(0.04f, world)
+        }
+        assertFalse("Piston retraction animation finishes cleanly", world.redstoneEngine.hasActivePistonAnimations())
+
+        // Repeater does not leak power from a strongly powered wire pointing perpendicularly across an empty back gap
+        // Place Repeater at (10, y, 10) facing +X (input at x=9). Leave (9, y, 10) AIR, put powered wire at (9, y, 10) vs stone?
+        // Actually test wire at (8, y, 10) and AIR at (9, y, 10): Repeater at (10, y, 10) stays unpowered even if an indirect block nearby is weakly powered.
+        world.setBlock(10, y, 10, BlockType.REPEATER)
+        world.redstoneEngine.onPlayerPlacedBlock(10, y, 10, BlockType.REPEATER, 0, 1, 0, -90f, floatArrayOf(1f, 0f, 0f), world)
+        world.setBlock(9, y, 11, BlockType.LEVER)
+        world.redstoneEngine.onPlayerPlacedBlock(9, y, 11, BlockType.LEVER, 0, 1, 0, 0f, lookUp, world)
+        world.redstoneEngine.onInteractBlock(9, y, 11, BlockType.AIR, world)
+        repeat(4) {
+            world.redstoneEngine.tick(0.05f, world, player, MobManager(), ParticleSystem())
+        }
+        assertFalse("Repeater must not power from adjacent air block diagonal/leakage", world.redstoneEngine.getRepeaterState(10, y, 10)?.isPowered == true)
     }
 }

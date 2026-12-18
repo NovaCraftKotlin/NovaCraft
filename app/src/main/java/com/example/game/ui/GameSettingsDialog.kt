@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tune
@@ -52,6 +53,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.game.engine.CameraPerspective
+import com.example.game.engine.GameSound
+import com.example.game.engine.GameSoundEngine
 import com.example.game.engine.GraphicsQuality
 import com.example.game.engine.NovaCraftStorage
 import com.example.game.engine.StorageSyncStatus
@@ -62,6 +65,7 @@ import kotlinx.coroutines.withContext
 enum class SettingsCategory(val label: String, val icon: ImageVector) {
     TOUCH("Touch", Icons.Default.TouchApp),
     VIDEO("Video", Icons.Default.Videocam),
+    AUDIO("Audio", Icons.AutoMirrored.Filled.VolumeUp),
     GAME("Game", Icons.Default.Tune)
 }
 
@@ -95,6 +99,10 @@ fun GameSettingsDialog(
     onCameraPerspectiveChange: (CameraPerspective) -> Unit,
     graphicsQuality: GraphicsQuality = GraphicsQuality.BALANCED,
     onGraphicsQualityChange: (GraphicsQuality) -> Unit = {},
+    soundEnabled: Boolean = true,
+    onSoundEnabledToggle: (Boolean) -> Unit = {},
+    soundVolume: Float = 0.85f,
+    onSoundVolumeChange: (Float) -> Unit = {},
     graphicsApiLabel: String = "OpenGL ES 3.0",
     onRegenerateWorld: (() -> Unit)? = null,
     onBackToPause: (() -> Unit)? = null,
@@ -370,6 +378,28 @@ fun GameSettingsDialog(
                                             }
                                         }
 
+                                        SettingsCategory.AUDIO -> {
+                                            McSectionHeader(title = "Audio & Sound Effects")
+
+                                            McToggleSetting(
+                                                title = "Sound Effects",
+                                                subtitle = "Footsteps, breaking/placing, chests, redstone, mobs & UI",
+                                                checked = soundEnabled,
+                                                onCheckedChange = onSoundEnabledToggle,
+                                                testTag = "sound_enabled_switch"
+                                            )
+
+                                            McSliderSetting(
+                                                title = "Master Volume",
+                                                subtitle = "Overall game sound effect volume",
+                                                valueText = "${(soundVolume * 100).toInt()}%",
+                                                value = soundVolume,
+                                                valueRange = 0f..1f,
+                                                onValueChange = onSoundVolumeChange,
+                                                testTag = "sound_volume_slider"
+                                            )
+                                        }
+
                                         SettingsCategory.GAME -> {
                                             val settingsContext = LocalContext.current
                                             val settingsScope = rememberCoroutineScope()
@@ -504,7 +534,7 @@ fun GameSettingsDialog(
                                                     color = McColors.TextMuted
                                                 )
                                                 Text(
-                                                    text = "NovaCraft v1.1.4",
+                                                    text = "NovaCraft v1.1.5",
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     fontFamily = FontFamily.Monospace,
@@ -540,7 +570,10 @@ private fun McSettingsCategoryTab(
             .background(McColors.OuterBorder)
             .padding(1.5.dp)
             .background(bg)
-            .clickable(onClick = onClick)
+            .clickable {
+                GameSoundEngine.play(GameSound.UI_CLICK)
+                onClick()
+            }
             .padding(horizontal = 10.dp, vertical = 10.dp),
         contentAlignment = Alignment.CenterStart
     ) {
@@ -668,7 +701,10 @@ private fun McToggleSetting(
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
             .background(McColors.DarkInsetBg)
-            .clickable { onCheckedChange(!checked) }
+            .clickable {
+                GameSoundEngine.play(GameSound.UI_CLICK)
+                onCheckedChange(!checked)
+            }
             .padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag(testTag),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -784,7 +820,10 @@ private fun CameraOptionChip(
             .background(border)
             .padding(2.dp)
             .background(bg)
-            .clickable(onClick = onClick)
+            .clickable {
+                GameSoundEngine.play(GameSound.UI_CLICK)
+                onClick()
+            }
             .padding(horizontal = 8.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {

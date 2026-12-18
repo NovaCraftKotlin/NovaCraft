@@ -80,13 +80,41 @@ class GameRenderer(
     @Volatile var alwaysDayEnabled = false
     @Volatile var isPaused = false
 
+    companion object {
+        /**
+         * Maps local 24-hour clock time to NovaCraft's sky cycle [0.0f, 1.0f):
+         * 0.00 = Sunrise (06:00), 0.25 = Noon (12:00), 0.50 = Sunset (18:00), 0.75 = Midnight (00:00).
+         */
+        fun computeRealTimeOfDay(hour24: Int, minute: Int, second: Int = 0): Float {
+            val h = ((hour24 % 24) + 24) % 24
+            val m = minute.coerceIn(0, 59)
+            val s = second.coerceIn(0, 59)
+            val totalHours = h + m / 60.0f + s / 3600.0f
+            return (((totalHours - 6.0f) % 24.0f) + 24.0f) % 24.0f / 24.0f
+        }
+
+        fun currentSystemTimeOfDay(): Float {
+            val cal = java.util.Calendar.getInstance()
+            return computeRealTimeOfDay(
+                hour24 = cal.get(java.util.Calendar.HOUR_OF_DAY),
+                minute = cal.get(java.util.Calendar.MINUTE),
+                second = cal.get(java.util.Calendar.SECOND)
+            )
+        }
+
+        fun isRealTimeNight(timeOfDay: Float): Boolean {
+            val t = ((timeOfDay % 1.0f) + 1.0f) % 1.0f
+            return t >= 0.50f || t < 0.02f
+        }
+    }
+
     // 20-minute day/night cycle: 0.0 (sunrise) -> 0.25 (noon) -> 0.50 (sunset) -> 0.75 (midnight) -> 1.0
-    var timeOfDay = 0.16f
+    @Volatile var inGameTimeOfDay = 0.16f
+    @Volatile var timeOfDay = 0.16f
     var isTimeFlowing = true
 
-    // Legacy 3D Panorama flag (Main Menu now uses panning in-game screenshot)
+    // Main Menu still-camera 3D backdrop flag (live voxel map + drifting clouds + real-time sky)
     @Volatile var isPanoramaMode = false
-    private var panoramaAngle = 0f
 
     // State exposed to HUD overlay
     @Volatile var fps = 60
@@ -213,6 +241,20 @@ class GameRenderer(
             return
         }
 
+        // 3.5 Cow Spawn Egg spawns a redesigned 3D Cow on the tapped face
+        if (block == BlockType.COW_SPAWN_EGG) {
+            val sx = hit.hitX + hit.normalX + 0.5f
+            val sy = (hit.hitY + hit.normalY).toFloat()
+            val sz = hit.hitZ + hit.normalZ + 0.5f
+            val cow = mobManager.spawnCowAt(sx, sy, sz, yaw = (player.yaw + 180f) % 360f, world = world)
+            if (cow != null) {
+                particleSystem.spawnBlockBreak(sx - 0.5f, sy + 0.35f, sz - 0.5f, BlockType.DIRT)
+                GameSoundEngine.play(GameSound.SPAWN_EGG)
+                onBlockPlaced?.invoke()
+            }
+            return
+        }
+
         if (block == BlockType.AIR || !block.isPlaceable) return
 
         val px = hit.hitX + hit.normalX
@@ -261,21 +303,28 @@ class GameRenderer(
                 hit.normalX, hit.normalY, hit.normalZ,
                 player.yaw, player.getForwardVector(), world
             )
+            GameSoundEngine.play(GameSoundEngine.placeSoundFor(block))
             onBlockPlaced?.invoke()
         }
     }
 
-    // First-person 3D hand & held block viewmodel + 3rd-person player avatar + Cow mobs & drops
+    // First-person 3D hand & held block viewmodel + 3rd-person player avatar + Cow mobs, chests & pistons
     val viewmodelRenderer = ViewmodelRenderer()
     private val playerModelRenderer = PlayerModelRenderer()
     val mobManager = MobManager()
     private val cowModelRenderer = CowModelRenderer()
+    private val mechanismAndChestRenderer = MechanismAndChestRenderer()
     val particleSystem = ParticleSystem()
     private var currentAspect = 1.0f
 
-    // Realistic camera view bobbing
+    // Realistic camera view bobbing & footstep audio tracking
     private var camBobTimer = 0f
     private var camBobIntensity = 0f
+    private var stepDistanceAccum = 0f
+    private var wadeDistanceAccum = 0f
+    private var prevPlayerOnGround = true
+    private var prevPlayerVelY = 0f
+    private var prevPlayerInWater = false
 
     @Volatile var viewportWidth = 1
     @Volatile var viewportHeight = 1
@@ -307,11 +356,13 @@ class GameRenderer(
                 player.eyeZ + forward[2] * 0.55f - 0.5f,
                 block
             )
+            GameSoundEngine.play(GameSound.EAT_NOM)
             onBlockPlaced?.invoke()
             onShowToast?.invoke("Nom! ${block.displayName}")
             return true
         }
         triggerArmSwing()
+        GameSoundEngine.play(GameSound.AIR_SWING)
         return false
     }
 
@@ -455,6 +506,7 @@ class GameRenderer(
                 particleSystem = particleSystem
             )
         ) {
+            GameSoundEngine.play(GameSound.COW_HURT)
             onBlockMined?.invoke()
         }
         return true
@@ -577,22 +629,87 @@ class GameRenderer(
 
         val panoramaActive = isPanoramaMode
 
+        world.containers.tickAnimations(deltaSec, world)
+
         if (panoramaActive) {
-            timeOfDay = 0.25f
-            panoramaAngle = (panoramaAngle + deltaSec * 0.14f) % (2.0 * Math.PI).toFloat()
+            // Still-camera Main Menu backdrop: moving clouds & real-time day/night sky
+            timeOfDay = currentSystemTimeOfDay()
             skyRenderer.update(deltaSec)
             currentRaycastHit = null
             if (isMining) stopMining()
             mobManager.update(deltaSec, world, player, particleSystem, allowPickup = false, onItemCollected = null)
         } else if (!isPaused) {
-            timeOfDay = if (alwaysDayEnabled) 0.25f else (timeOfDay + deltaSec / 1200.0f) % 1.0f
+            inGameTimeOfDay = if (alwaysDayEnabled) 0.25f else (inGameTimeOfDay + deltaSec / 1200.0f) % 1.0f
+            timeOfDay = inGameTimeOfDay
             skyRenderer.update(deltaSec)
 
             player.update(world, deltaSec)
+            val feetBlockNow = world.getBlock(
+                floor(player.posX).toInt(),
+                floor(player.posY + 0.15f).toInt(),
+                floor(player.posZ).toInt()
+            )
+            val nowInWater = feetBlockNow == BlockType.WATER
+            if (!prevPlayerInWater && nowInWater) {
+                GameSoundEngine.play(
+                    GameSound.WATER_SPLASH,
+                    volumeScale = if (player.velY < -3.0f) 1.0f else 0.72f
+                )
+            }
+            prevPlayerInWater = nowInWater
+
+            // Movement Foley: Jump, Land, Water Wade, and Material Footsteps
+            if (!player.isFlying) {
+                if (prevPlayerOnGround && !player.isOnGround && player.velY > 4.2f) {
+                    GameSoundEngine.play(GameSound.JUMP)
+                } else if (!prevPlayerOnGround && player.isOnGround && prevPlayerVelY < -3.8f) {
+                    if (!nowInWater) {
+                        GameSoundEngine.play(GameSound.LAND)
+                        val landBlock = world.getBlock(
+                            floor(player.posX).toInt(),
+                            floor(player.posY - 0.1f).toInt(),
+                            floor(player.posZ).toInt()
+                        )
+                        if (landBlock != BlockType.AIR) {
+                            GameSoundEngine.play(GameSoundEngine.stepSoundFor(landBlock), volumeScale = 0.85f)
+                        }
+                    }
+                }
+                val hSpeed = sqrt(player.velX * player.velX + player.velZ * player.velZ)
+                if (hSpeed > 0.35f) {
+                    val hDist = hSpeed * deltaSec
+                    if (nowInWater) {
+                        wadeDistanceAccum += hDist
+                        if (wadeDistanceAccum >= 1.35f) {
+                            wadeDistanceAccum = 0f
+                            GameSoundEngine.play(GameSound.WADE_WATER)
+                        }
+                    } else if (player.isOnGround) {
+                        stepDistanceAccum += hDist
+                        if (stepDistanceAccum >= 1.55f) {
+                            stepDistanceAccum = 0f
+                            val below = world.getBlock(
+                                floor(player.posX).toInt(),
+                                floor(player.posY - 0.1f).toInt(),
+                                floor(player.posZ).toInt()
+                            )
+                            if (below != BlockType.AIR) {
+                                GameSoundEngine.play(GameSoundEngine.stepSoundFor(below))
+                            }
+                        }
+                    }
+                } else {
+                    stepDistanceAccum = 1.2f
+                }
+            }
+            prevPlayerOnGround = player.isOnGround
+            prevPlayerVelY = player.velY
+
             playerModelRenderer.update(deltaSec, player)
             mobManager.update(deltaSec, world, player, particleSystem, allowPickup = true, onItemCollected = onItemCollected)
             world.redstoneEngine.tick(deltaSec, world, player, mobManager, particleSystem)
             world.containers.tickFurnaces(deltaSec, world)
+            world.containers.tickAmbientAudio(deltaSec, player.posX, player.posY, player.posZ)
             particleSystem.update(deltaSec, world)
 
             val forward = player.getForwardVector()
@@ -617,6 +734,7 @@ class GameRenderer(
                         if (swingCooldown >= 0.22f) {
                             swingCooldown = 0f
                             triggerArmSwing()
+                            GameSoundEngine.play(GameSound.MINE_HIT)
                         }
 
                         currentMiningTime += deltaSec
@@ -670,6 +788,7 @@ class GameRenderer(
                                     targetHit.hitX + 0.5f, targetHit.hitY + 0.5f, targetHit.hitZ + 0.5f
                                 )
                             }
+                            GameSoundEngine.play(GameSoundEngine.breakSoundFor(brokenBlock))
                             onBlockMined?.invoke()
                             stopMining()
                         }
@@ -680,6 +799,8 @@ class GameRenderer(
                     stopMining()
                 }
             }
+        } else {
+            world.redstoneEngine.tickPistonAnimations(deltaSec, world)
         }
 
         val atm = calculateAtmosphere()
@@ -689,19 +810,19 @@ class GameRenderer(
         val camZ: Float
 
         if (panoramaActive) {
-            val centerX = 8.0f
-            val centerZ = 8.0f
-            val orbitRadius = 15.0f
-            camX = centerX + sin(panoramaAngle) * orbitRadius
-            camZ = centerZ + cos(panoramaAngle) * orbitRadius
+            // Fixed still camera looking across voxel terrain & sky horizon so drifting clouds and sun/moon/stars frame cleanly
+            camX = -10.0f
+            camZ = -10.0f
             val surfaceAtCam = world.getTopSolidBlockY(camX.toInt(), camZ.toInt()).toFloat()
-            camY = maxOf(surfaceAtCam + 10.5f, 34.0f)
+            camY = maxOf(surfaceAtCam + 5.5f, 27.5f)
 
-            val lookTargetY = world.getTopSolidBlockY(8, 8).toFloat().coerceIn(20.0f, 28.0f)
+            val lookTargetX = 16.0f
+            val lookTargetZ = 14.0f
+            val lookTargetY = camY + 3.2f
             Matrix.setLookAtM(
                 viewMatrix, 0,
                 camX, camY, camZ,
-                centerX, lookTargetY, centerZ,
+                lookTargetX, lookTargetY, lookTargetZ,
                 0f, 1f, 0f
             )
         } else {
@@ -977,6 +1098,21 @@ class GameRenderer(
             world = world,
             blockTextureId = textureId,
             tnts = world.redstoneEngine.primedTnts,
+            vpMatrix = mvpMatrix,
+            camX = camX,
+            camY = camY,
+            camZ = camZ,
+            sunDir = sunDirArr,
+            sunColor = sunColorArr,
+            ambColor = ambColorArr,
+            skyIntensity = skyIntensity,
+            fogColor = fogColorArr,
+            fogEnd = renderDistanceFog
+        )
+        mechanismAndChestRenderer.render(
+            shader = shader,
+            world = world,
+            blockTextureId = textureId,
             vpMatrix = mvpMatrix,
             camX = camX,
             camY = camY,

@@ -2,6 +2,8 @@ package com.example
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.opengl.GLSurfaceView
 import android.os.Build
 import android.os.Bundle
@@ -12,6 +14,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -39,6 +42,9 @@ import com.example.game.engine.BlockType
 import com.example.game.engine.CameraPerspective
 import com.example.game.engine.CowSkin
 import com.example.game.engine.GameRenderer
+import com.example.game.engine.GameSound
+import com.example.game.engine.GameSoundEngine
+import com.example.game.engine.GitHubUpdateChecker
 import com.example.game.engine.GraphicsQuality
 import com.example.game.engine.InventoryHelper
 import com.example.game.engine.ItemStack
@@ -47,6 +53,7 @@ import com.example.game.engine.Player
 import com.example.game.engine.PlayerProfileManager
 import com.example.game.engine.SteveSkin
 import com.example.game.engine.TextureAtlas
+import com.example.game.engine.UpdateCheckResult
 import com.example.game.engine.VoxelWorld
 import com.example.game.engine.WorldSaveData
 import com.example.game.engine.WorldSaveManager
@@ -63,6 +70,7 @@ import com.example.game.ui.GameSettingsDialog
 import com.example.game.ui.InventorySlotRef
 import com.example.game.ui.MainMenuScreen
 import com.example.game.ui.StoragePermissionDialog
+import com.example.game.ui.UpdateAvailableDialog
 import com.example.game.ui.WorldLoadMode
 import com.example.game.ui.WorldLoadingScreen
 import com.example.game.ui.WorldsScreen
@@ -124,7 +132,8 @@ class MainActivity : ComponentActivity() {
         val startupStatus = MutableStateFlow("Starting NovaCraft engine...")
         val startupReady = MutableStateFlow(false)
 
-        // Preload texture atlases and initial world off the main thread while Astara Studios splash shows
+        // Preload sound engine, texture atlases, and initial world off the main thread while splash shows
+        GameSoundEngine.init(applicationContext)
         lifecycleScope.launch(Dispatchers.Default) {
             startupStatus.value = "Loading block & item atlas..."
             startupProgress.value = 0.25f
@@ -314,6 +323,15 @@ fun NovaCraftApp(
     var alwaysDayEnabled by remember { mutableStateOf(false) }
     var cameraPerspective by remember { mutableStateOf(CameraPerspective.FIRST_PERSON) }
     var graphicsQuality by remember { mutableStateOf(GraphicsQuality.BALANCED) }
+    var soundEnabled by remember { mutableStateOf(GameSoundEngine.soundEnabled) }
+    var soundVolume by remember { mutableFloatStateOf(GameSoundEngine.masterVolume) }
+
+    // GitHub Releases update state for Main Menu
+    val installedVersion = remember { BuildConfig.VERSION_NAME }
+    var updateCheckResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var dismissedUpdateTag by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         if (currentScreen == AppScreen.SPLASH) {
@@ -328,26 +346,63 @@ fun NovaCraftApp(
         }
     }
 
+    // Automatically check NovaCraftKotlin/NovaCraft GitHub Releases when entering Main Menu
+    LaunchedEffect(currentScreen) {
+        if (currentScreen == AppScreen.MAIN_MENU) {
+            isCheckingUpdate = true
+            try {
+                updateCheckResult = GitHubUpdateChecker.checkForUpdate(installedVersion)
+            } finally {
+                isCheckingUpdate = false
+            }
+        }
+    }
+
+    // Surface "Please update the game" modal once per detected release tag when no storage dialog is blocking
+    LaunchedEffect(currentScreen, updateCheckResult, showStoragePermissionDialog) {
+        if (currentScreen == AppScreen.MAIN_MENU && !showStoragePermissionDialog) {
+            val available = updateCheckResult as? UpdateCheckResult.UpdateAvailable
+            if (available != null && dismissedUpdateTag != available.release.tagName) {
+                showUpdateDialog = true
+            }
+        }
+    }
+
+    fun computeScaledSurfaceSize(width: Int, height: Int, scale: Float): Pair<Int, Int>? {
+        if (width <= 0 || height <= 0 || scale >= 0.99f) return null
+        val targetW = ((width * scale).toInt().coerceAtLeast(320)) and 1.inv()
+        val targetH = ((height * scale).toInt().coerceAtLeast(240)) and 1.inv()
+        return Pair(targetW, targetH)
+    }
+
     fun applySurfaceResolutionIfNeeded(gl: GLSurfaceView, width: Int, height: Int, scale: Float) {
         if (width <= 0 || height <= 0) return
         val previousApplied = gl.tag as? Pair<*, *>
-        if (scale >= 0.99f) {
-            if (previousApplied != null) {
-                gl.tag = null
-                gl.holder.setSizeFromLayout()
-                gl.requestRender()
-            }
-        } else {
-            val targetSize = Pair(
-                (width * scale).toInt().coerceAtLeast(320),
-                (height * scale).toInt().coerceAtLeast(240)
-            )
-            if (previousApplied != targetSize) {
-                gl.tag = targetSize
-                gl.holder.setFixedSize(targetSize.first, targetSize.second)
-                gl.requestRender()
-            }
+        val desiredSize = computeScaledSurfaceSize(width, height, scale)
+        if (previousApplied == desiredSize) return
+
+        val hasLiveSurface = try {
+            gl.holder.surface?.isValid == true
+        } catch (_: Throwable) {
+            false
         }
+        val shouldCycleGlThread = hasLiveSurface &&
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+
+        if (shouldCycleGlThread) {
+            // Destroy active EGLSurface before updating BLASTBufferQueue size so no stale buffer swaps
+            gl.onPause()
+        }
+        gl.tag = desiredSize
+        if (desiredSize == null) {
+            gl.holder.setSizeFromLayout()
+        } else {
+            gl.holder.setFixedSize(desiredSize.first, desiredSize.second)
+        }
+        if (shouldCycleGlThread) {
+            gl.onResume()
+        }
+        gl.requestRender()
     }
 
     LaunchedEffect(graphicsQuality, glSurfaceViewRef) {
@@ -469,6 +524,7 @@ fun NovaCraftApp(
             if (latestHapticsEnabled) onVibrate(25L)
         }
         renderer.onItemCollected = { collectedStack ->
+            GameSoundEngine.play(GameSound.ITEM_PICKUP)
             coroutineScope.launch(Dispatchers.Main) {
                 if (latestHapticsEnabled) onVibrate(20L)
                 val nextHotbar = hotbarSlots.toMutableList()
@@ -521,21 +577,39 @@ fun NovaCraftApp(
 
     val isAnyBlockingModalOpen = showPauseMenu || showSettingsDialog || showInventoryDialog ||
         openChestCoord != null || openCraftingCoord != null || showChangeCharacterDialog
+    val hasLiveWorldModalAnim = openChestCoord != null || openFurnaceCoord != null
 
-    // Only continuously tick & draw 3D scene when actively playing (idle menus/modals throttle GL rendering)
-    LaunchedEffect(currentScreen, isAnyBlockingModalOpen, glSurfaceViewRef) {
-        renderer.isPanoramaMode = false
+    // Trigger 3D chest lid open/close animation and sound whenever the chest dialog opens or closes
+    DisposableEffect(openChestCoord) {
+        val coord = openChestCoord
+        if (coord != null) {
+            world.containers.setChestOpen(coord.first, coord.second, coord.third, true, world)
+            GameSoundEngine.play(GameSound.CHEST_OPEN)
+        }
+        onDispose {
+            if (coord != null) {
+                world.containers.setChestOpen(coord.first, coord.second, coord.third, false, world)
+                GameSoundEngine.play(GameSound.CHEST_CLOSE)
+            }
+        }
+    }
+
+    // Tick & draw live 3D scene on Main Menu (still camera + moving clouds + real-time sky) and In-Game
+    LaunchedEffect(currentScreen, isAnyBlockingModalOpen, hasLiveWorldModalAnim, glSurfaceViewRef) {
+        val isMenuBackdrop = currentScreen == AppScreen.MAIN_MENU
+        val isInGame = currentScreen == AppScreen.IN_GAME
+        renderer.isPanoramaMode = isMenuBackdrop
         glSurfaceViewRef?.let { gl ->
-            if (currentScreen == AppScreen.IN_GAME && !isAnyBlockingModalOpen) {
+            if (isMenuBackdrop || (isInGame && (!isAnyBlockingModalOpen || hasLiveWorldModalAnim))) {
                 gl.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
             } else {
                 gl.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
-                if (currentScreen == AppScreen.IN_GAME) {
+                if (isInGame) {
                     gl.requestRender()
                 }
             }
         }
-        if (currentScreen != AppScreen.IN_GAME) {
+        if (!isInGame) {
             showPauseMenu = false
             showInventoryDialog = false
             openChestCoord = null
@@ -550,36 +624,54 @@ fun NovaCraftApp(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // ---------------- 1. 3D OPENGL ES VBO SURFACE VIEW (ACTIVE ONLY IN GAME) ----------------
-        if (currentScreen == AppScreen.IN_GAME) {
+        // ---------------- 1. 3D OPENGL ES VBO SURFACE VIEW (MAIN MENU REAL-TIME BACKDROP + IN-GAME) ----------------
+        if (currentScreen == AppScreen.MAIN_MENU || currentScreen == AppScreen.IN_GAME) {
+            renderer.isPanoramaMode = (currentScreen == AppScreen.MAIN_MENU)
             val latestScale by rememberUpdatedState(graphicsQuality.resolutionScale)
-            AndroidView(
-                factory = { ctx ->
-                    GLSurfaceView(ctx).apply {
-                        setEGLContextClientVersion(if (useEs3) 3 else 2)
-                        preserveEGLContextOnPause = true
-                        setZOrderMediaOverlay(false)
-                        setRenderer(renderer)
-                        renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
-                        addOnLayoutChangeListener { v, left, top, right, bottom, _, _, _, _ ->
-                            val w = right - left
-                            val h = bottom - top
-                            if (w > 0 && h > 0) {
-                                renderer.touchViewWidth = w
-                                renderer.touchViewHeight = h
-                                v.post {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val initWidthPx = constraints.maxWidth
+                val initHeightPx = constraints.maxHeight
+                AndroidView(
+                    factory = { ctx ->
+                        GLSurfaceView(ctx).apply {
+                            val initialScaled = computeScaledSurfaceSize(initWidthPx, initHeightPx, latestScale)
+                            if (initWidthPx > 0 && initHeightPx > 0) {
+                                renderer.touchViewWidth = initWidthPx
+                                renderer.touchViewHeight = initHeightPx
+                            }
+                            tag = initialScaled
+                            if (initialScaled != null) {
+                                // Apply scaled buffer size before Surface creation so frame 0 matches BLASTBufferQueue
+                                holder.setFixedSize(initialScaled.first, initialScaled.second)
+                            }
+                            setEGLContextClientVersion(if (useEs3) 3 else 2)
+                            preserveEGLContextOnPause = true
+                            setZOrderMediaOverlay(false)
+                            setRenderer(renderer)
+                            renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+                            addOnLayoutChangeListener { v, left, top, right, bottom, _, _, _, _ ->
+                                val w = right - left
+                                val h = bottom - top
+                                if (w > 0 && h > 0) {
+                                    renderer.touchViewWidth = w
+                                    renderer.touchViewHeight = h
                                     val glView = v as GLSurfaceView
-                                    if (glView.isAttachedToWindow) {
-                                        applySurfaceResolutionIfNeeded(glView, w, h, latestScale)
+                                    val desired = computeScaledSurfaceSize(w, h, latestScale)
+                                    if ((glView.tag as? Pair<*, *>) != desired) {
+                                        v.post {
+                                            if (glView.isAttachedToWindow) {
+                                                applySurfaceResolutionIfNeeded(glView, w, h, latestScale)
+                                            }
+                                        }
                                     }
                                 }
                             }
+                            glSurfaceViewRef = this
                         }
-                        glSurfaceViewRef = this
-                    }
-                },
-                modifier = Modifier.fillMaxSize()
-            )
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             DisposableEffect(Unit) {
                 onDispose {
                     glSurfaceViewRef?.onPause()
@@ -602,6 +694,9 @@ fun NovaCraftApp(
                     playerName = playerName,
                     skinBitmap = currentSkinBitmap,
                     skinRevision = skinRevision,
+                    installedVersion = installedVersion,
+                    updateResult = updateCheckResult,
+                    isCheckingUpdate = isCheckingUpdate,
                     onPlayGame = {
                         currentScreen = AppScreen.WORLDS
                     },
@@ -610,6 +705,11 @@ fun NovaCraftApp(
                     },
                     onOpenSettings = {
                         showSettingsDialog = true
+                    },
+                    onOpenUpdatePrompt = {
+                        if (updateCheckResult is UpdateCheckResult.UpdateAvailable) {
+                            showUpdateDialog = true
+                        }
                     }
                 )
             }
@@ -661,6 +761,9 @@ fun NovaCraftApp(
                             }
 
                             worldLoadProgress = 1.0f
+                            renderer.isPanoramaMode = false
+                            renderer.inGameTimeOfDay = 0.16f
+                            renderer.timeOfDay = 0.16f
                             currentScreen = AppScreen.IN_GAME
                             worldLoadMode = null
                         }
@@ -722,6 +825,9 @@ fun NovaCraftApp(
                             renderer.currentHeldBlock = BlockType.AIR
 
                             worldLoadProgress = 1.0f
+                            renderer.isPanoramaMode = false
+                            renderer.inGameTimeOfDay = 0.16f
+                            renderer.timeOfDay = 0.16f
                             currentScreen = AppScreen.IN_GAME
                             worldLoadMode = null
                         }
@@ -748,7 +854,14 @@ fun NovaCraftApp(
                     },
                     onOpenInventory = { showInventoryDialog = true },
                     onOpenSettings = { showPauseMenu = true },
-                    pickupToast = pickupToast
+                    pickupToast = pickupToast,
+                    cameraPerspective = cameraPerspective,
+                    onCycleCameraPerspective = {
+                        val values = CameraPerspective.values()
+                        val next = values[(cameraPerspective.ordinal + 1) % values.size]
+                        cameraPerspective = next
+                        renderer.cameraPerspective = next
+                    }
                 )
 
                 // Redesigned Inventory & 2x2 Crafting Dialog
@@ -925,6 +1038,17 @@ fun NovaCraftApp(
                 onGraphicsQualityChange = { quality ->
                     graphicsQuality = quality
                 },
+                soundEnabled = soundEnabled,
+                onSoundEnabledToggle = { enabled ->
+                    soundEnabled = enabled
+                    GameSoundEngine.soundEnabled = enabled
+                    if (enabled) GameSoundEngine.play(GameSound.UI_CLICK)
+                },
+                soundVolume = soundVolume,
+                onSoundVolumeChange = { vol ->
+                    soundVolume = vol
+                    GameSoundEngine.masterVolume = vol
+                },
                 graphicsApiLabel = renderer.activeGraphicsApi,
                 onRegenerateWorld = if (currentScreen == AppScreen.IN_GAME) {
                     {
@@ -998,6 +1122,34 @@ fun NovaCraftApp(
                 onSkip = {
                     NovaCraftStorage.markPermissionPrompted(context, true)
                     showStoragePermissionDialog = false
+                }
+            )
+        }
+
+        // ---------------- 7. GITHUB RELEASES UPDATE PROMPT DIALOG ----------------
+        val availableUpdate = updateCheckResult as? UpdateCheckResult.UpdateAvailable
+        if (showUpdateDialog &&
+            currentScreen == AppScreen.MAIN_MENU &&
+            !showStoragePermissionDialog &&
+            availableUpdate != null
+        ) {
+            UpdateAvailableDialog(
+                currentVersion = availableUpdate.currentVersion,
+                release = availableUpdate.release,
+                onOpenReleasePage = { url ->
+                    val safeUrl = GitHubUpdateChecker.sanitizeReleaseUrl(url)
+                    try {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(intent)
+                    } catch (_: Throwable) {
+                        // Ignore gracefully if no browser is installed
+                    }
+                },
+                onDismiss = {
+                    dismissedUpdateTag = availableUpdate.release.tagName
+                    showUpdateDialog = false
                 }
             )
         }

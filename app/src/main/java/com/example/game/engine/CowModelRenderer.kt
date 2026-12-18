@@ -9,9 +9,9 @@ import kotlin.math.floor
 import kotlin.math.sin
 
 /**
- * Renders 3D Minecraft Cow mobs (Head + Horns + Torso + Udder + 4 Legs) with
- * 64x64 CowSkin texturing, quadruped walk animation, head grazing pitch, red hurt flash,
- * and death fall animation, plus 3D dropped item entities with spin & hover bob.
+ * Renders redesigned 3D Minecraft Cow mobs (Head + Protruding 3D Snout + Flared Ears +
+ * Tilted Horns + Mottled Torso + 4-Teat Udder + Animated Swishing Tail + 4 Articulated Legs)
+ * with quadruped walk animation, head grazing & look sway, red hurt flash, and death fall animation.
  */
 class CowModelRenderer {
 
@@ -23,14 +23,17 @@ class CowModelRenderer {
 
     private val modelMatrix = FloatArray(16)
     private val partMatrix = FloatArray(16)
-    private val hornMatrix = FloatArray(16)
+    private val subPartMatrix = FloatArray(16)
     private val worldPart = FloatArray(16)
     private val mvpMatrix = FloatArray(16)
 
     private var torsoBuffer: FloatBuffer? = null
     private var headBuffer: FloatBuffer? = null
+    private var snoutBuffer: FloatBuffer? = null
+    private var earBuffer: FloatBuffer? = null
     private var hornBuffer: FloatBuffer? = null
     private var udderBuffer: FloatBuffer? = null
+    private var tailBuffer: FloatBuffer? = null
     private var legBuffer: FloatBuffer? = null
 
     private val itemBuffers = HashMap<BlockType, Pair<FloatBuffer, Int>>()
@@ -75,7 +78,6 @@ class CowModelRenderer {
             val blkL = if (isHurt) 0.0f else world.getBlockLight(wx, wy, wz) / 15f
 
             if (isHurt) {
-                // Classic Minecraft bright red hurt/death tint
                 GLES20.glUniform3f(shader.uSunColorLoc, 0.42f, 0.05f, 0.05f)
                 GLES20.glUniform3f(shader.uAmbientColorLoc, 1.32f, 0.24f, 0.24f)
             } else {
@@ -83,7 +85,6 @@ class CowModelRenderer {
                 GLES20.glUniform3f(shader.uAmbientColorLoc, ambColor[0], ambColor[1], ambColor[2])
             }
 
-            // Approximate camera distance relative to cow origin for accurate world fog
             GLES20.glUniform3f(
                 shader.uCameraPosLoc,
                 camX - cow.posX,
@@ -102,6 +103,11 @@ class CowModelRenderer {
             Matrix.rotateM(modelMatrix, 0, -cow.yaw, 0f, 1f, 0f)
 
             val legSwing = sin(cow.walkCycle) * 38f * cow.walkBlend
+            val headLookYaw = if (cow.aiState == CowAiState.IDLE) {
+                sin(cow.grazeTimer * 0.72f + cow.id) * 10f
+            } else {
+                0f
+            }
 
             // 1. Torso (12w x 10h x 18l) centered at y = 17*P
             torsoBuffer?.let { buf ->
@@ -110,32 +116,65 @@ class CowModelRenderer {
                 drawBuffer(shader, vpMatrix, partMatrix, buf, 36, sunDir, skyL, blkL)
             }
 
-            // 2. Udder beneath rear belly
+            // 2. 4-Teat Udder beneath rear belly
             udderBuffer?.let { buf ->
                 Matrix.setIdentityM(partMatrix, 0)
                 Matrix.translateM(partMatrix, 0, 0f, 11.4f * P, -5.5f * P)
                 drawBuffer(shader, vpMatrix, partMatrix, buf, 36, sunDir, skyL, blkL)
             }
 
-            // 3. Head + Left/Right Horns (neck pivot at y = 19*P, z = 9*P)
+            // 3. Animated Swishing Tail hinged at rear rump
+            tailBuffer?.let { buf ->
+                val tailSway = sin(cow.grazeTimer * 2.6f + cow.id * 1.3f) * (12f + 10f * cow.walkBlend)
+                val tailLift = 16f + 18f * cow.walkBlend
+                Matrix.setIdentityM(partMatrix, 0)
+                Matrix.translateM(partMatrix, 0, 0f, 19.8f * P, -9.2f * P)
+                Matrix.rotateM(partMatrix, 0, tailLift, 1f, 0f, 0f)
+                Matrix.rotateM(partMatrix, 0, tailSway, 0f, 0f, 1f)
+                Matrix.translateM(partMatrix, 0, 0f, -3.25f * P, -0.55f * P)
+                drawBuffer(shader, vpMatrix, partMatrix, buf, 36, sunDir, skyL, blkL)
+            }
+
+            // 4. Redesigned Head + Protruding 3D Snout + Flared Ears + Tilted Horns
             headBuffer?.let { buf ->
                 Matrix.setIdentityM(partMatrix, 0)
                 Matrix.translateM(partMatrix, 0, 0f, 19f * P, 9f * P)
+                Matrix.rotateM(partMatrix, 0, headLookYaw, 0f, 1f, 0f)
                 Matrix.rotateM(partMatrix, 0, -cow.headPitch, 1f, 0f, 0f)
                 Matrix.translateM(partMatrix, 0, 0f, 1f * P, 3f * P)
                 drawBuffer(shader, vpMatrix, partMatrix, buf, 36, sunDir, skyL, blkL)
 
+                // Protruding 3D Snout / Muzzle
+                snoutBuffer?.let { sBuf ->
+                    System.arraycopy(partMatrix, 0, subPartMatrix, 0, 16)
+                    Matrix.translateM(subPartMatrix, 0, 0f, -2.0f * P, 3.6f * P)
+                    drawBuffer(shader, vpMatrix, subPartMatrix, sBuf, 36, sunDir, skyL, blkL)
+                }
+
+                // Flared Left & Right Ears with subtle idle twitch
+                earBuffer?.let { eBuf ->
+                    val earTwitch = sin(cow.grazeTimer * 3.1f + cow.id) * 4f
+                    for (signIdx in -1..1 step 2) {
+                        System.arraycopy(partMatrix, 0, subPartMatrix, 0, 16)
+                        Matrix.translateM(subPartMatrix, 0, signIdx * 4.7f * P, 1.8f * P, 0.2f * P)
+                        Matrix.rotateM(subPartMatrix, 0, signIdx * (18f + earTwitch), 0f, 0f, 1f)
+                        drawBuffer(shader, vpMatrix, subPartMatrix, eBuf, 36, sunDir, skyL, blkL)
+                    }
+                }
+
+                // Tilted Left & Right Horns
                 hornBuffer?.let { hBuf ->
                     for (signIdx in -1..1 step 2) {
-                        val hxOff = signIdx * 3.8f * P
-                        System.arraycopy(partMatrix, 0, hornMatrix, 0, 16)
-                        Matrix.translateM(hornMatrix, 0, hxOff, 5.2f * P, 1.8f * P)
-                        drawBuffer(shader, vpMatrix, hornMatrix, hBuf, 36, sunDir, skyL, blkL)
+                        System.arraycopy(partMatrix, 0, subPartMatrix, 0, 16)
+                        Matrix.translateM(subPartMatrix, 0, signIdx * 4.1f * P, 4.9f * P, 1.4f * P)
+                        Matrix.rotateM(subPartMatrix, 0, -14f, 1f, 0f, 0f)
+                        Matrix.rotateM(subPartMatrix, 0, -signIdx * 16f, 0f, 0f, 1f)
+                        drawBuffer(shader, vpMatrix, subPartMatrix, hBuf, 36, sunDir, skyL, blkL)
                     }
                 }
             }
 
-            // 4. Four Legs (hip pivot at y = 12*P, center offset -6*P -> hooves at y = 0)
+            // 5. Four Articulated Legs
             legBuffer?.let { buf ->
                 drawLeg(shader, vpMatrix, buf, sunDir, x = 4f * P, z = 7f * P, swingDeg = legSwing, skyL, blkL)
                 drawLeg(shader, vpMatrix, buf, sunDir, x = -4f * P, z = 7f * P, swingDeg = -legSwing, skyL, blkL)
@@ -359,10 +398,26 @@ class CowModelRenderer {
                 westUV = CowSkin.uvRect(0, 6, 6, 8)
             )
         }
+        if (snoutBuffer == null) {
+            val sUV = CowSkin.uvRect(0, 48, 6, 4)
+            snoutBuffer = buildBoxUV(
+                hx = 3.0f * P, hy = 1.55f * P, hz = 0.75f * P,
+                topUV = sUV, bottomUV = sUV, frontUV = sUV,
+                backUV = sUV, eastUV = sUV, westUV = sUV
+            )
+        }
+        if (earBuffer == null) {
+            val eUV = CowSkin.uvRect(8, 48, 4, 4)
+            earBuffer = buildBoxUV(
+                hx = 1.15f * P, hy = 1.0f * P, hz = 0.55f * P,
+                topUV = eUV, bottomUV = eUV, frontUV = eUV,
+                backUV = eUV, eastUV = eUV, westUV = eUV
+            )
+        }
         if (hornBuffer == null) {
             val hUV = CowSkin.uvRect(28, 0, 4, 4)
             hornBuffer = buildBoxUV(
-                hx = 0.8f * P, hy = 1.5f * P, hz = 0.8f * P,
+                hx = 0.65f * P, hy = 1.65f * P, hz = 0.65f * P,
                 topUV = hUV, bottomUV = hUV, frontUV = hUV,
                 backUV = hUV, eastUV = hUV, westUV = hUV
             )
@@ -370,9 +425,17 @@ class CowModelRenderer {
         if (udderBuffer == null) {
             val uUV = CowSkin.uvRect(32, 0, 6, 4)
             udderBuffer = buildBoxUV(
-                hx = 2f * P, hy = 0.6f * P, hz = 3f * P,
+                hx = 2f * P, hy = 0.65f * P, hz = 2.8f * P,
                 topUV = uUV, bottomUV = uUV, frontUV = uUV,
                 backUV = uUV, eastUV = uUV, westUV = uUV
+            )
+        }
+        if (tailBuffer == null) {
+            val tUV = CowSkin.uvRect(14, 48, 4, 8)
+            tailBuffer = buildBoxUV(
+                hx = 0.65f * P, hy = 3.25f * P, hz = 0.65f * P,
+                topUV = tUV, bottomUV = tUV, frontUV = tUV,
+                backUV = tUV, eastUV = tUV, westUV = tUV
             )
         }
         if (legBuffer == null) {

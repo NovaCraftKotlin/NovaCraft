@@ -80,6 +80,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.game.engine.BlockType
 import com.example.game.engine.CraftingRecipes
+import com.example.game.engine.GameSound
+import com.example.game.engine.GameSoundEngine
 import com.example.game.engine.InventoryHelper
 import com.example.game.engine.ItemStack
 import kotlin.math.roundToInt
@@ -245,6 +247,7 @@ fun CreativeInventoryDialog(
         }
         craftSlots = nextCraft
         onUpdateInventory(nextHotbar, nextMain)
+        GameSoundEngine.play(GameSound.CRAFT_SUCCESS)
     }
 
     // Drag-and-drop coordinates tracking
@@ -272,7 +275,8 @@ fun CreativeInventoryDialog(
                     BlockType.BIRCH_LOG, BlockType.BIRCH_LEAVES,
                     BlockType.SPRUCE_LOG, BlockType.SPRUCE_LEAVES,
                     BlockType.DARK_OAK_LOG, BlockType.DARK_OAK_LEAVES,
-                    BlockType.COAL_ORE, BlockType.IRON_ORE, BlockType.GOLD_ORE, BlockType.DIAMOND_ORE
+                    BlockType.COAL_ORE, BlockType.IRON_ORE, BlockType.GOLD_ORE, BlockType.DIAMOND_ORE,
+                    BlockType.COW_SPAWN_EGG
                 )
                 CreativeGroup.ITEMS -> block in listOf(
                     BlockType.CHEST, BlockType.CRAFTING_TABLE, BlockType.FURNACE, BlockType.GLOWSTONE, BlockType.TORCH,
@@ -285,7 +289,8 @@ fun CreativeInventoryDialog(
                     BlockType.WOODEN_PICKAXE, BlockType.STONE_PICKAXE, BlockType.GOLDEN_PICKAXE, BlockType.IRON_PICKAXE, BlockType.DIAMOND_PICKAXE,
                     BlockType.WOODEN_SWORD, BlockType.STONE_SWORD, BlockType.GOLDEN_SWORD, BlockType.IRON_SWORD, BlockType.DIAMOND_SWORD,
                     BlockType.FLINT_AND_STEEL,
-                    BlockType.APPLE
+                    BlockType.APPLE,
+                    BlockType.COW_SPAWN_EGG
                 )
             }
             val matchesSearch = searchQuery.isBlank() || block.displayName.contains(searchQuery.trim(), ignoreCase = true)
@@ -1335,7 +1340,10 @@ private fun MinecraftTopTab(
                 }
                 drawRect(color = rightShadow, topLeft = Offset(size.width - pad - bw, pad), size = Size(bw, size.height - pad))
             }
-            .clickable(onClick = onClick),
+            .clickable {
+                GameSoundEngine.play(GameSound.UI_CLICK)
+                onClick()
+            },
         contentAlignment = Alignment.Center
     ) {
         IsometricBlockIcon(

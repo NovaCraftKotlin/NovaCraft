@@ -1,13 +1,6 @@
 package com.example.game.ui
 
 import android.graphics.Bitmap
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -27,10 +20,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,10 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,62 +46,45 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.game.engine.BlockType
+import com.example.game.engine.GameSound
+import com.example.game.engine.GameSoundEngine
+import com.example.game.engine.UpdateCheckResult
 
 /**
- * Minecraft-styled Title Screen over a Smoothly Panning In-Game Screenshot Panorama:
- * - Left: NOVACRAFT chiseled title plaque + Play, Change Character, and Settings buttons
- * - Right: Live Player Character showcase with player name ("Player1") displayed at the top
+ * Minecraft-styled Title Screen layered cleanly over the live OpenGL still-camera 3D map
+ * with drifting volumetric clouds and real-time day/night lighting.
+ * - Left: NOVACRAFT chiseled title plaque + Play, Settings & GitHub Update prompt
+ * - Right: Live 3D Player Character showcase with player name on top & Skin Editor below
  */
 @Composable
 fun MainMenuScreen(
     playerName: String,
     skinBitmap: Bitmap,
     skinRevision: Int,
+    installedVersion: String,
+    updateResult: UpdateCheckResult?,
+    isCheckingUpdate: Boolean,
     onPlayGame: () -> Unit,
     onChangeCharacter: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenUpdatePrompt: () -> Unit
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "panorama_pan")
-    val panProgress by infiniteTransition.animateFloat(
-        initialValue = -1f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 28000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "panorama_offset"
-    )
-
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .clipToBounds()
             .testTag("main_menu_screen")
     ) {
-        // Smooth horizontal Minecraft-style in-game screenshot panorama
-        Image(
-            painter = painterResource(id = R.drawable.img_menu_panorama_1797171355572),
-            contentDescription = "In-game world panorama screenshot",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = 1.28f
-                    scaleY = 1.28f
-                    translationX = panProgress * (size.width * 0.11f)
-                }
-        )
-
-        // Subtle atmospheric scrim for legible title plaque, buttons & character card
+        // Light atmospheric edge scrim over the live 3D still-camera world & moving clouds
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color(0x5208101C),
-                            Color(0x2808101C),
-                            Color(0x7A060A10)
+                            Color(0x3608101C),
+                            Color(0x1408101C),
+                            Color(0x54060A10)
                         )
                     )
                 )
@@ -179,9 +158,24 @@ fun MainMenuScreen(
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(if (isCompactHeight) 10.dp else 14.dp))
+                            Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 12.dp))
 
-                            VersionFooterTag()
+                            if (updateResult is UpdateCheckResult.UpdateAvailable) {
+                                UpdateNoticeBanner(
+                                    newVersion = updateResult.release.displayVersion,
+                                    onClick = onOpenUpdatePrompt,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .widthIn(max = 290.dp)
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                            }
+
+                            VersionFooterTag(
+                                installedVersion = installedVersion,
+                                updateResult = updateResult,
+                                isCheckingUpdate = isCheckingUpdate
+                            )
                         }
 
                         // Right Column: Standing 3D Character Showcase (Name top, 3D model center, Skin Editor bottom)
@@ -248,7 +242,21 @@ fun MainMenuScreen(
                             )
                         }
 
-                        VersionFooterTag()
+                        if (updateResult is UpdateCheckResult.UpdateAvailable) {
+                            UpdateNoticeBanner(
+                                newVersion = updateResult.release.displayVersion,
+                                onClick = onOpenUpdatePrompt,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .widthIn(max = 280.dp)
+                            )
+                        }
+
+                        VersionFooterTag(
+                            installedVersion = installedVersion,
+                            updateResult = updateResult,
+                            isCheckingUpdate = isCheckingUpdate
+                        )
                     }
                 }
             }
@@ -326,7 +334,7 @@ private fun TitlePlaque(
                     .padding(horizontal = 10.dp, vertical = 3.dp)
             ) {
                 MinecraftShadowText(
-                    text = "3D CHARACTER & ITEMS • 1.1.4",
+                    text = "REDSTONE, 3D & UI • 1.1.5",
                     fontSize = if (compact) 9.5.sp else 11.sp,
                     fontWeight = FontWeight.ExtraBold,
                     fontFamily = FontFamily.Monospace,
@@ -423,14 +431,76 @@ private fun CharacterMenuCard(
 }
 
 @Composable
-private fun VersionFooterTag() {
+private fun UpdateNoticeBanner(
+    newVersion: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .background(McColors.OuterBorder)
+            .padding(1.5.dp)
+            .background(Color(0xFF2B2410))
+            .border(1.5.dp, McColors.GoldAccent)
+            .clickable {
+                GameSoundEngine.play(GameSound.UI_CLICK)
+                onClick()
+            }
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag("main_menu_update_banner"),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.SystemUpdate,
+                contentDescription = stringResource(R.string.update_prompt_title),
+                tint = McColors.SplashYellow,
+                modifier = Modifier.size(18.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                MinecraftShadowText(
+                    text = stringResource(R.string.update_prompt_title),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFamily = FontFamily.Monospace,
+                    color = McColors.SplashYellow,
+                    maxLines = 1
+                )
+                Text(
+                    text = "GitHub v$newVersion available • Tap to update",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFE7E2C6),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VersionFooterTag(
+    installedVersion: String,
+    updateResult: UpdateCheckResult?,
+    isCheckingUpdate: Boolean
+) {
+    val statusSuffix = when {
+        isCheckingUpdate -> " • Checking releases..."
+        updateResult is UpdateCheckResult.UpToDate -> " • Up to date"
+        else -> ""
+    }
     Box(
         modifier = Modifier
             .background(Color(0x99141517))
             .padding(horizontal = 12.dp, vertical = 4.dp)
     ) {
         MinecraftShadowText(
-            text = "NovaCraft v1.1.4",
+            text = "NovaCraft v$installedVersion$statusSuffix",
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,

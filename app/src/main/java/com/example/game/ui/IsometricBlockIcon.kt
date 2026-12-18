@@ -52,7 +52,9 @@ private fun isCustom3dIconBlock(block: BlockType): Boolean {
         BlockType.TORCH,
         BlockType.REDSTONE_TORCH,
         BlockType.STONE_BUTTON,
-        BlockType.PRESSURE_PLATE -> true
+        BlockType.PRESSURE_PLATE,
+        BlockType.REPEATER,
+        BlockType.CHEST -> true
         else -> false
     }
 }
@@ -348,6 +350,31 @@ private fun renderCustom3dIconPixels(block: BlockType, size: Int): IntArray {
         }
         BlockType.PRESSURE_PLATE -> {
             drawIsoBox(0.08f, 0.30f, 0.08f, 0.92f, 0.46f, 0.92f, planks, planks, planks, samples = 24)
+        }
+        BlockType.REPEATER -> {
+            val repTop = TextureAtlas.getTilePixels(TextureAtlas.TILE_REPEATER_TOP_ON)
+            val repSide = TextureAtlas.getTilePixels(TextureAtlas.TILE_REPEATER_SIDE)
+            val torchTex = TextureAtlas.getTilePixels(TextureAtlas.TILE_TORCH_REDSTONE_ON)
+            val torchHead = (0xFF shl 24) or (255 shl 16) or (54 shl 8) or 36
+            val headSolid = IntArray(256) { torchHead }
+            // 3D Base Slab
+            drawIsoBox(0.06f, 0.14f, 0.06f, 0.94f, 0.32f, 0.94f, repTop, repSide, repSide, samples = 24)
+            // Front 3D Redstone Torch
+            drawIsoBox(0.42f, 0.32f, 0.68f, 0.58f, 0.58f, 0.84f, torchTex, planks, planks, samples = 12)
+            drawIsoBox(0.40f, 0.58f, 0.66f, 0.60f, 0.72f, 0.86f, headSolid, headSolid, headSolid, samples = 12, brightBoost = 1.18f)
+            // Rear 3D Redstone Torch
+            drawIsoBox(0.42f, 0.32f, 0.22f, 0.58f, 0.58f, 0.38f, torchTex, planks, planks, samples = 12)
+            drawIsoBox(0.40f, 0.58f, 0.20f, 0.60f, 0.72f, 0.40f, headSolid, headSolid, headSolid, samples = 12, brightBoost = 1.18f)
+        }
+        BlockType.CHEST -> {
+            val chestTop = TextureAtlas.getTilePixels(BlockType.CHEST.topTex)
+            val chestSide = TextureAtlas.getTilePixels(BlockType.CHEST.sideTex)
+            val chestFront = TextureAtlas.getTilePixels(BlockType.CHEST.frontTex)
+            val latchColor = (0xFF shl 24) or (226 shl 16) or (232 shl 8) or 240
+            val latchSolid = IntArray(256) { latchColor }
+            // 14x14x14 inset chest box + 3D silver clasp
+            drawIsoBox(0.08f, 0.06f, 0.08f, 0.92f, 0.88f, 0.92f, chestTop, chestSide, chestFront, samples = 24)
+            drawIsoBox(0.89f, 0.46f, 0.42f, 0.98f, 0.66f, 0.58f, latchSolid, latchSolid, latchSolid, samples = 10, brightBoost = 1.12f)
         }
         else -> Unit
     }
