@@ -40,7 +40,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.example.game.engine.BlockType
 import com.example.game.engine.CameraPerspective
+import com.example.game.engine.ChatCommandEngine
+import com.example.game.engine.ChatMessage
+import com.example.game.engine.ChatMessageKind
+import com.example.game.engine.Chunk
 import com.example.game.engine.CowSkin
+import com.example.game.engine.GameCommand
 import com.example.game.engine.GameRenderer
 import com.example.game.engine.GameSound
 import com.example.game.engine.GameSoundEngine
@@ -59,6 +64,7 @@ import com.example.game.engine.WorldSaveData
 import com.example.game.engine.WorldSaveManager
 import com.example.game.ui.AstaraSplashScreen
 import com.example.game.ui.ChangeCharacterDialog
+import com.example.game.ui.ChatDialog
 import com.example.game.ui.ChestDialog
 import com.example.game.ui.CraftingTableDialog
 import com.example.game.ui.CreateWorldScreen
@@ -303,6 +309,7 @@ fun NovaCraftApp(
 
     // Dialogs, functional block UIs, & transient pickup banner
     var showInventoryDialog by remember { mutableStateOf(false) }
+    var showChatDialog by remember { mutableStateOf(false) }
     var showPauseMenu by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showChangeCharacterDialog by remember { mutableStateOf(false) }
@@ -311,6 +318,18 @@ fun NovaCraftApp(
     var openFurnaceCoord by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
     var pickupToast by remember { mutableStateOf<String?>(null) }
     var pickupToastNonce by remember { mutableIntStateOf(0) }
+    var nextChatMessageId by remember { mutableStateOf(2L) }
+    var chatMessages by remember {
+        mutableStateOf(
+            listOf(
+                ChatMessage(
+                    id = 1L,
+                    text = "Chat ready. Type /help for /time, /give, and /tp commands.",
+                    kind = ChatMessageKind.SYSTEM
+                )
+            )
+        )
+    }
 
     // Game & MCPE Settings preferences
     var fov by remember { mutableFloatStateOf(70f) }
@@ -499,6 +518,7 @@ fun NovaCraftApp(
     // Handle back button
     androidx.activity.compose.BackHandler(enabled = (currentScreen == AppScreen.IN_GAME)) {
         when {
+            showChatDialog -> showChatDialog = false
             openChestCoord != null -> openChestCoord = null
             openCraftingCoord != null -> openCraftingCoord = null
             openFurnaceCoord != null -> openFurnaceCoord = null
@@ -582,7 +602,7 @@ fun NovaCraftApp(
     }
 
     val isAnyBlockingModalOpen = showPauseMenu || showSettingsDialog || showInventoryDialog ||
-        openChestCoord != null || openCraftingCoord != null || showChangeCharacterDialog
+        showChatDialog || openChestCoord != null || openCraftingCoord != null || showChangeCharacterDialog
     val hasLiveWorldModalAnim = openChestCoord != null || openFurnaceCoord != null
 
     // Trigger 3D chest lid open/close animation and sound whenever the chest dialog opens or closes
@@ -620,6 +640,7 @@ fun NovaCraftApp(
         if (!isInGame) {
             showPauseMenu = false
             showInventoryDialog = false
+            showChatDialog = false
             openChestCoord = null
             openCraftingCoord = null
             openFurnaceCoord = null
@@ -862,6 +883,7 @@ fun NovaCraftApp(
                     },
                     onOpenInventory = { showInventoryDialog = true },
                     onOpenSettings = { showPauseMenu = true },
+                    onOpenChat = { showChatDialog = true },
                     pickupToast = pickupToast,
                     cameraPerspective = cameraPerspective,
                     onCycleCameraPerspective = {
@@ -871,6 +893,118 @@ fun NovaCraftApp(
                         renderer.cameraPerspective = next
                     }
                 )
+
+                // Modern Ore UI Chat & Slash Commands Overlay
+                if (showChatDialog) {
+                    fun appendChat(text: String, kind: ChatMessageKind, sender: String? = null) {
+                        val msg = ChatMessage(
+                            id = nextChatMessageId++,
+                            text = text,
+                            kind = kind,
+                            sender = sender
+                        )
+                        chatMessages = (chatMessages + msg).takeLast(100)
+                    }
+
+                    fun showToast(msg: String) {
+                        pickupToast = msg
+                        pickupToastNonce++
+                    }
+
+                    ChatDialog(
+                        messages = chatMessages,
+                        playerName = playerName,
+                        onSubmitMessage = { raw ->
+                            when (val cmd = ChatCommandEngine.parse(raw, player.posX, player.posY, player.posZ)) {
+                                null -> appendChat(raw, ChatMessageKind.PLAYER, sender = playerName)
+                                is GameCommand.TimeSet -> {
+                                    alwaysDayEnabled = false
+                                    renderer.alwaysDayEnabled = false
+                                    renderer.inGameTimeOfDay = cmd.timeOfDay
+                                    renderer.timeOfDay = cmd.timeOfDay
+                                    glSurfaceViewRef?.requestRender()
+                                    val msg = "Set time to ${cmd.label} (${cmd.ticks} ticks)"
+                                    appendChat(msg, ChatMessageKind.SYSTEM)
+                                    showToast(msg)
+                                }
+                                is GameCommand.TimeAdd -> {
+                                    alwaysDayEnabled = false
+                                    renderer.alwaysDayEnabled = false
+                                    val currentTicks = ChatCommandEngine.fractionToTicks(renderer.inGameTimeOfDay)
+                                    val nextTicks = ChatCommandEngine.normalizeTicks(currentTicks + cmd.deltaTicks)
+                                    val nextFrac = ChatCommandEngine.ticksToFraction(nextTicks)
+                                    renderer.inGameTimeOfDay = nextFrac
+                                    renderer.timeOfDay = nextFrac
+                                    glSurfaceViewRef?.requestRender()
+                                    val phase = ChatCommandEngine.describePhase(nextTicks)
+                                    val msg = "Added ${cmd.deltaTicks} ticks -> $phase ($nextTicks)"
+                                    appendChat(msg, ChatMessageKind.SYSTEM)
+                                    showToast(msg)
+                                }
+                                GameCommand.TimeQuery -> {
+                                    val ticks = ChatCommandEngine.fractionToTicks(renderer.inGameTimeOfDay)
+                                    val phase = ChatCommandEngine.describePhase(ticks)
+                                    appendChat("Time is $phase ($ticks / ${ChatCommandEngine.TICKS_PER_DAY} ticks)", ChatMessageKind.SYSTEM)
+                                }
+                                is GameCommand.Give -> {
+                                    val res = ChatCommandEngine.giveItems(
+                                        hotbar = hotbarSlots,
+                                        main = mainInventorySlots,
+                                        block = cmd.block,
+                                        count = cmd.count
+                                    )
+                                    if (res.addedCount > 0) {
+                                        hotbarSlots = res.hotbar
+                                        mainInventorySlots = res.main
+                                        val held = hotbarSlots.getOrElse(selectedSlotIndex) { ItemStack.EMPTY }
+                                        renderer.currentHeldBlock = if (held.isEmpty) BlockType.AIR else held.type
+                                        GameSoundEngine.play(GameSound.ITEM_PICKUP)
+                                        val note = if (res.remainingCount > 0) " (${res.remainingCount} did not fit)" else ""
+                                        val msg = "Gave ${res.addedCount}x ${cmd.block.displayName}$note"
+                                        appendChat(msg, ChatMessageKind.SYSTEM)
+                                        showToast("+${res.addedCount} ${cmd.block.displayName}")
+                                    } else {
+                                        appendChat("Inventory is full! Could not give ${cmd.block.displayName}.", ChatMessageKind.ERROR)
+                                    }
+                                }
+                                is GameCommand.Teleport -> {
+                                    val clampedX = cmd.x.coerceIn(-10_000f, 10_000f)
+                                    val clampedY = cmd.y.coerceIn(1.0f, (Chunk.HEIGHT - 2).toFloat())
+                                    val clampedZ = cmd.z.coerceIn(-10_000f, 10_000f)
+                                    player.posX = clampedX
+                                    player.posY = clampedY
+                                    player.posZ = clampedZ
+                                    player.velX = 0f
+                                    player.velY = 0f
+                                    player.velZ = 0f
+                                    player.isOnGround = false
+                                    glSurfaceViewRef?.requestRender()
+                                    val xStr = ChatCommandEngine.formatCoord(clampedX)
+                                    val yStr = ChatCommandEngine.formatCoord(clampedY)
+                                    val zStr = ChatCommandEngine.formatCoord(clampedZ)
+                                    val msg = "Teleported to $xStr, $yStr, $zStr"
+                                    appendChat(msg, ChatMessageKind.SYSTEM)
+                                    showToast(msg)
+                                }
+                                GameCommand.Help -> {
+                                    ChatCommandEngine.helpLines().forEach { line ->
+                                        appendChat(line, ChatMessageKind.SYSTEM)
+                                    }
+                                }
+                                GameCommand.ClearChat -> {
+                                    chatMessages = emptyList()
+                                }
+                                is GameCommand.Invalid -> appendChat(cmd.usage, ChatMessageKind.ERROR)
+                                is GameCommand.Unknown -> appendChat(
+                                    "Unknown command: ${cmd.rawCommand}. Type /help for commands.",
+                                    ChatMessageKind.ERROR
+                                )
+                            }
+                        },
+                        onClearChat = { chatMessages = emptyList() },
+                        onDismiss = { showChatDialog = false }
+                    )
+                }
 
                 // Redesigned Inventory & 2x2 Crafting Dialog
                 if (showInventoryDialog) {

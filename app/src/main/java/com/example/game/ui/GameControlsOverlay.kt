@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Icon
@@ -96,6 +97,7 @@ fun GameControlsOverlay(
     onSelectSlot: (Int) -> Unit,
     onOpenInventory: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenChat: () -> Unit = {},
     pickupToast: String? = null,
     cameraPerspective: CameraPerspective = CameraPerspective.FIRST_PERSON,
     onCycleCameraPerspective: () -> Unit = {}
@@ -430,6 +432,22 @@ fun GameControlsOverlay(
                                 fontWeight = FontWeight.Black
                             )
                         }
+                    }
+
+                    HudTopIconButton(
+                        onClick = {
+                            GameSoundEngine.play(GameSound.UI_CLICK)
+                            onOpenChat()
+                        },
+                        contentDescription = "Open Chat",
+                        modifier = Modifier.testTag("open_chat_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Chat,
+                            contentDescription = null,
+                            tint = McColors.TextLight,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
 
                     BedrockPauseButton(
