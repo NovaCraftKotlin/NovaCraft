@@ -124,7 +124,12 @@ fun MainMenuScreen(
                                 .weight(1.22f)
                                 .verticalScroll(rememberScrollState())
                         ) {
-                            TitlePlaque(titleSize = titleSize, emblemSize = emblemSize, compact = isCompactHeight)
+                            TitlePlaque(
+                                installedVersion = installedVersion,
+                                titleSize = titleSize,
+                                emblemSize = emblemSize,
+                                compact = isCompactHeight
+                            )
 
                             Spacer(modifier = Modifier.height(if (isCompactHeight) 12.dp else 18.dp))
 
@@ -199,7 +204,12 @@ fun MainMenuScreen(
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState())
                     ) {
-                        TitlePlaque(titleSize = titleSize, emblemSize = emblemSize, compact = true)
+                        TitlePlaque(
+                            installedVersion = installedVersion,
+                            titleSize = titleSize,
+                            emblemSize = emblemSize,
+                            compact = true
+                        )
 
                         CharacterMenuCard(
                             playerName = playerName,
@@ -266,6 +276,7 @@ fun MainMenuScreen(
 
 @Composable
 private fun TitlePlaque(
+    installedVersion: String,
     titleSize: androidx.compose.ui.unit.TextUnit,
     emblemSize: androidx.compose.ui.unit.Dp,
     compact: Boolean
@@ -334,7 +345,7 @@ private fun TitlePlaque(
                     .padding(horizontal = 10.dp, vertical = 3.dp)
             ) {
                 MinecraftShadowText(
-                    text = "REDSTONE, 3D & UI • 1.1.5",
+                    text = "REDSTONE, 3D & UI • $installedVersion",
                     fontSize = if (compact) 9.5.sp else 11.sp,
                     fontWeight = FontWeight.ExtraBold,
                     fontFamily = FontFamily.Monospace,

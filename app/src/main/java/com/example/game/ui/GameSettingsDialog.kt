@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.BuildConfig
 import com.example.game.engine.CameraPerspective
 import com.example.game.engine.GameSound
 import com.example.game.engine.GameSoundEngine
@@ -534,7 +535,7 @@ fun GameSettingsDialog(
                                                     color = McColors.TextMuted
                                                 )
                                                 Text(
-                                                    text = "NovaCraft v1.1.5",
+                                                    text = "NovaCraft v${BuildConfig.VERSION_NAME}",
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     fontFamily = FontFamily.Monospace,

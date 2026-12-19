@@ -104,13 +104,21 @@ jobs:
           KEY_PASSWORD: ${{ steps.signing.outputs.key_password }}
         run: ./gradlew :app:assembleDebug :app:assembleRelease --no-daemon
 
-      - name: Prepare APK release assets & metadata
+      - name: Zipalign, sign (v1+v2+v3), and verify APKs
         id: meta
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          STORE_PASSWORD: ${{ steps.signing.outputs.store_password }}
+          KEY_PASSWORD: ${{ steps.signing.outputs.key_password }}
         run: |
           VERSION_NAME=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"(.*)".*/\1/')
-          VERSION_NAME=${VERSION_NAME:-1.1.2}
+          VERSION_NAME=${VERSION_NAME:-1.1.6}
+
+          BUILD_TOOLS_DIR=$(find "${ANDROID_HOME}/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1)
+          ZIPALIGN="${BUILD_TOOLS_DIR}/zipalign"
+          APKSIGNER="${BUILD_TOOLS_DIR}/apksigner"
+          AAPT2="${BUILD_TOOLS_DIR}/aapt2"
 
           mkdir -p dist
           RELEASE_APK=$(find app/build/outputs/apk/release -maxdepth 1 -type f -name "*.apk" | head -n 1)
@@ -121,8 +129,39 @@ jobs:
             exit 1
           fi
 
-          cp "$RELEASE_APK" "dist/NovaCraft-${VERSION_NAME}-release.apk"
-          cp "$DEBUG_APK" "dist/NovaCraft-${VERSION_NAME}-debug.apk"
+          # Align & sign both APKs with v1 + v2 + v3 schemes for Galaxy A12 / Android 7-16 installer compatibility
+          "$ZIPALIGN" -f -p 4 "$RELEASE_APK" "dist/NovaCraft-${VERSION_NAME}-release-aligned.apk"
+          "$APKSIGNER" sign \
+            --ks "$KEYSTORE_PATH" \
+            --ks-key-alias upload \
+            --ks-pass "env:STORE_PASSWORD" \
+            --key-pass "env:KEY_PASSWORD" \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "dist/NovaCraft-${VERSION_NAME}-release.apk" \
+            "dist/NovaCraft-${VERSION_NAME}-release-aligned.apk"
+          rm -f "dist/NovaCraft-${VERSION_NAME}-release-aligned.apk"
+
+          "$ZIPALIGN" -f -p 4 "$DEBUG_APK" "dist/NovaCraft-${VERSION_NAME}-debug-aligned.apk"
+          "$APKSIGNER" sign \
+            --ks "${{ github.workspace }}/debug.keystore" \
+            --ks-key-alias androiddebugkey \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "dist/NovaCraft-${VERSION_NAME}-debug.apk" \
+            "dist/NovaCraft-${VERSION_NAME}-debug-aligned.apk"
+          rm -f "dist/NovaCraft-${VERSION_NAME}-debug-aligned.apk"
+
+          # Verify signatures and manifest parsing before publishing
+          for apk in "dist/NovaCraft-${VERSION_NAME}-release.apk" "dist/NovaCraft-${VERSION_NAME}-debug.apk"; do
+            echo "=== Verifying $apk ==="
+            "$APKSIGNER" verify --verbose --print-certs "$apk"
+            "$AAPT2" dump badging "$apk" | head -n 10
+          done
           ls -lh dist/
 
           if [[ "${{ github.ref }}" == refs/tags/* ]]; then

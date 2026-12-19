@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.game.engine.BlockType
+import com.example.BuildConfig
 import com.example.game.engine.CameraPerspective
 
 /**
@@ -230,7 +231,7 @@ fun GamePauseDialog(
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         PauseInfoRow(label = "Camera", value = cameraPerspective.label)
-                                        PauseInfoRow(label = "Version", value = "NovaCraft v1.1.5")
+                                        PauseInfoRow(label = "Version", value = "NovaCraft v${BuildConfig.VERSION_NAME}")
                                         PauseInfoRow(label = "Save", value = "Auto-saved on Exit")
                                     }
                                 }
