@@ -542,7 +542,8 @@ class Chunk(val chunkX: Int, val chunkZ: Int) {
             block == BlockType.OAK_DOOR ||
             block == BlockType.OAK_DOOR_TOP ||
             block == BlockType.OAK_TRAPDOOR ||
-            block == BlockType.OAK_FENCE_GATE
+            block == BlockType.OAK_FENCE_GATE ||
+            RedstoneEngine.isMetalConductor(block)
     }
 
     private fun buildRedstoneWireMesh(
@@ -560,15 +561,21 @@ class Chunk(val chunkX: Int, val chunkZ: Int) {
         val effectiveBlk = if (lit) maxOf(blkL, 0.22f + powerRatio * 0.62f) else blkL
         val yGround = wy + 0.014f
 
+        fun isOpaqueCutoff(b: BlockType): Boolean = b.isSolid && !b.isTransparent
+
         fun climbsUp(dx: Int, dz: Int): Boolean {
-            return !world.getBlock(x, y + 1, z).isSolid &&
+            return y + 1 < Chunk.HEIGHT &&
+                !isOpaqueCutoff(world.getBlock(x, y + 1, z)) &&
                 world.getBlock(x + dx, y + 1, z + dz) == BlockType.REDSTONE
         }
 
         fun connectsDir(dx: Int, dz: Int): Boolean {
             if (isWireConnectable(world.getBlock(x + dx, y, z + dz))) return true
             if (climbsUp(dx, dz)) return true
-            if (!world.getBlock(x + dx, y, z + dz).isSolid && world.getBlock(x + dx, y - 1, z + dz) == BlockType.REDSTONE) return true
+            if (y - 1 >= 0 &&
+                !isOpaqueCutoff(world.getBlock(x + dx, y, z + dz)) &&
+                world.getBlock(x + dx, y - 1, z + dz) == BlockType.REDSTONE
+            ) return true
             return false
         }
 

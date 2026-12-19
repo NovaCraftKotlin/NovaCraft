@@ -168,7 +168,21 @@ class PrimedTntEntity(
  */
 class RedstoneEngine {
 
+    companion object {
+        const val MAX_SIGNAL_STRENGTH = 15
+
+        fun isMetalConductor(block: BlockType): Boolean {
+            return block == BlockType.IRON_BLOCK ||
+                block == BlockType.GOLD_BLOCK ||
+                block == BlockType.DIAMOND_BLOCK ||
+                block == BlockType.IRON_ORE ||
+                block == BlockType.GOLD_ORE ||
+                block == BlockType.DIAMOND_ORE
+        }
+    }
+
     private val redstonePower = ConcurrentHashMap<Long, Int>()
+    private val metalPower = ConcurrentHashMap<Long, Int>()
     private val repeaters = ConcurrentHashMap<Long, RepeaterState>()
     private val pistons = ConcurrentHashMap<Long, PistonState>()
     private val pistonHeads = ConcurrentHashMap<Long, BlockFacing>()
@@ -209,6 +223,8 @@ class RedstoneEngine {
 
     fun isRedstoneLit(x: Int, y: Int, z: Int): Boolean = (redstonePower[pack(x, y, z)] ?: 0) > 0
     fun getRedstonePowerLevel(x: Int, y: Int, z: Int): Int = redstonePower[pack(x, y, z)] ?: 0
+    fun getConductorPowerLevel(x: Int, y: Int, z: Int): Int = metalPower[pack(x, y, z)] ?: 0
+    fun isMetalConducting(x: Int, y: Int, z: Int): Boolean = (metalPower[pack(x, y, z)] ?: 0) > 0
     fun getRepeaterState(x: Int, y: Int, z: Int): RepeaterState? = repeaters[pack(x, y, z)]
     fun getPistonState(x: Int, y: Int, z: Int): PistonState? = pistons[pack(x, y, z)]
     fun isPistonExtended(x: Int, y: Int, z: Int): Boolean = pistons[pack(x, y, z)]?.isExtended == true
@@ -248,6 +264,7 @@ class RedstoneEngine {
     fun clear() {
         synchronized(lock) {
             redstonePower.clear()
+            metalPower.clear()
             repeaters.clear()
             pistons.clear()
             pistonHeads.clear()
@@ -443,6 +460,7 @@ class RedstoneEngine {
             if (oldBlock != newBlock) {
                 updateTrackedBlockSets(key, oldBlock, newBlock)
                 if (oldBlock == BlockType.REDSTONE) redstonePower.remove(key)
+                if (isMetalConductor(oldBlock) && !isMetalConductor(newBlock)) metalPower.remove(key)
                 if (oldBlock == BlockType.REPEATER) repeaters.remove(key)
                 if (oldBlock == BlockType.REDSTONE_TORCH) redstoneTorches.remove(key)
                 if (oldBlock == BlockType.TORCH) torches.remove(key)
@@ -515,6 +533,7 @@ class RedstoneEngine {
         if (isRedstoneOrMechanismBlock(oldBlock) || isRedstoneOrMechanismBlock(newBlock)) return true
         return synchronized(lock) {
             redstonePower.isNotEmpty() ||
+                metalPower.isNotEmpty() ||
                 repeaters.isNotEmpty() ||
                 redstoneTorches.isNotEmpty() ||
                 levers.isNotEmpty() ||
@@ -549,7 +568,7 @@ class RedstoneEngine {
             BlockType.OAK_TRAPDOOR,
             BlockType.OAK_FENCE_GATE,
             BlockType.TNT -> true
-            else -> false
+            else -> isMetalConductor(b)
         }
     }
 
@@ -1026,8 +1045,11 @@ class RedstoneEngine {
             block == BlockType.OAK_DOOR ||
             block == BlockType.OAK_DOOR_TOP ||
             block == BlockType.OAK_TRAPDOOR ||
-            block == BlockType.OAK_FENCE_GATE
+            block == BlockType.OAK_FENCE_GATE ||
+            isMetalConductor(block)
     }
+
+    private fun isOpaqueCutoff(block: BlockType): Boolean = block.isSolid && !block.isTransparent
 
     fun igniteTnt(x: Int, y: Int, z: Int, world: VoxelWorld, shortFuse: Boolean) {
         if (world.getBlock(x, y, z) != BlockType.TNT) return
@@ -1227,18 +1249,26 @@ class RedstoneEngine {
                 }
             }
 
-            // 2. Redstone Dust BFS (signal strength 0..15)
+            // 2. Redstone Dust & Metal Conductor BFS (strictly 0..15 signal strength; stops after 15 blocks)
             val newPowerMap = HashMap<Long, Int>()
-            val queue = ArrayDeque<Pair<Long, Int>>()
+            val newMetalPowerMap = HashMap<Long, Int>()
+            val queue = ArrayDeque<Triple<Long, Int, Boolean>>() // (key, power, isMetal)
 
             for (cellKey in directPowerCells) {
                 val wx = unpackX(cellKey)
                 val wy = unpackY(cellKey)
                 val wz = unpackZ(cellKey)
-                if (wy in 0 until Chunk.HEIGHT && world.getBlock(wx, wy, wz) == BlockType.REDSTONE) {
-                    if ((newPowerMap[cellKey] ?: 0) < 15) {
-                        newPowerMap[cellKey] = 15
-                        queue.addLast(cellKey to 15)
+                if (wy !in 0 until Chunk.HEIGHT) continue
+                val cellBlock = world.getBlock(wx, wy, wz)
+                if (cellBlock == BlockType.REDSTONE) {
+                    if ((newPowerMap[cellKey] ?: 0) < MAX_SIGNAL_STRENGTH) {
+                        newPowerMap[cellKey] = MAX_SIGNAL_STRENGTH
+                        queue.addLast(Triple(cellKey, MAX_SIGNAL_STRENGTH, false))
+                    }
+                } else if (isMetalConductor(cellBlock)) {
+                    if ((newMetalPowerMap[cellKey] ?: 0) < MAX_SIGNAL_STRENGTH) {
+                        newMetalPowerMap[cellKey] = MAX_SIGNAL_STRENGTH
+                        queue.addLast(Triple(cellKey, MAX_SIGNAL_STRENGTH, true))
                     }
                 }
             }
@@ -1249,40 +1279,82 @@ class RedstoneEngine {
             )
 
             while (queue.isNotEmpty()) {
-                val (curKey, curPower) = queue.removeFirst()
+                val (curKey, curPower, isMetal) = queue.removeFirst()
                 if (curPower <= 1) continue
                 val cx = unpackX(curKey)
                 val cy = unpackY(curKey)
                 val cz = unpackZ(curKey)
                 val nextPower = curPower - 1
 
-                for (h in horizOffsets) {
-                    val nx = cx + h[0]
-                    val nz = cz + h[1]
+                if (isMetal) {
+                    // Metal blocks conduct redstone straight through in all 6 directions (losing 1 strength per block)
+                    for (f in BlockFacing.values()) {
+                        val nx = cx + f.dx
+                        val ny = cy + f.dy
+                        val nz = cz + f.dz
+                        if (ny !in 0 until Chunk.HEIGHT) continue
+                        val nb = world.getBlock(nx, ny, nz)
+                        val nk = pack(nx, ny, nz)
+                        if (nb == BlockType.REDSTONE) {
+                            if ((newPowerMap[nk] ?: 0) < nextPower) {
+                                newPowerMap[nk] = nextPower
+                                queue.addLast(Triple(nk, nextPower, false))
+                            }
+                        } else if (isMetalConductor(nb)) {
+                            if ((newMetalPowerMap[nk] ?: 0) < nextPower) {
+                                newMetalPowerMap[nk] = nextPower
+                                queue.addLast(Triple(nk, nextPower, true))
+                            }
+                        }
+                    }
+                } else {
+                    // Dust conducts horizontally, steps up/down 1 block (glass never cuts), and feeds into adjacent metal blocks
+                    for (h in horizOffsets) {
+                        val nx = cx + h[0]
+                        val nz = cz + h[1]
+                        val sideBlock = world.getBlock(nx, cy, nz)
+                        val sideKey = pack(nx, cy, nz)
 
-                    if (world.getBlock(nx, cy, nz) == BlockType.REDSTONE) {
-                        val nk = pack(nx, cy, nz)
-                        if ((newPowerMap[nk] ?: 0) < nextPower) {
-                            newPowerMap[nk] = nextPower
-                            queue.addLast(nk to nextPower)
+                        if (sideBlock == BlockType.REDSTONE) {
+                            if ((newPowerMap[sideKey] ?: 0) < nextPower) {
+                                newPowerMap[sideKey] = nextPower
+                                queue.addLast(Triple(sideKey, nextPower, false))
+                            }
+                        } else if (isMetalConductor(sideBlock)) {
+                            if ((newMetalPowerMap[sideKey] ?: 0) < nextPower) {
+                                newMetalPowerMap[sideKey] = nextPower
+                                queue.addLast(Triple(sideKey, nextPower, true))
+                            }
+                        }
+
+                        if (cy + 1 < Chunk.HEIGHT &&
+                            !isOpaqueCutoff(world.getBlock(cx, cy + 1, cz)) &&
+                            world.getBlock(nx, cy + 1, nz) == BlockType.REDSTONE
+                        ) {
+                            val nk = pack(nx, cy + 1, nz)
+                            if ((newPowerMap[nk] ?: 0) < nextPower) {
+                                newPowerMap[nk] = nextPower
+                                queue.addLast(Triple(nk, nextPower, false))
+                            }
+                        }
+                        if (cy - 1 >= 0 &&
+                            !isOpaqueCutoff(sideBlock) &&
+                            world.getBlock(nx, cy - 1, nz) == BlockType.REDSTONE
+                        ) {
+                            val nk = pack(nx, cy - 1, nz)
+                            if ((newPowerMap[nk] ?: 0) < nextPower) {
+                                newPowerMap[nk] = nextPower
+                                queue.addLast(Triple(nk, nextPower, false))
+                            }
                         }
                     }
-                    if (!world.getBlock(cx, cy + 1, cz).isSolid &&
-                        world.getBlock(nx, cy + 1, nz) == BlockType.REDSTONE
-                    ) {
-                        val nk = pack(nx, cy + 1, nz)
-                        if ((newPowerMap[nk] ?: 0) < nextPower) {
-                            newPowerMap[nk] = nextPower
-                            queue.addLast(nk to nextPower)
-                        }
-                    }
-                    if (!world.getBlock(nx, cy, nz).isSolid &&
-                        world.getBlock(nx, cy - 1, nz) == BlockType.REDSTONE
-                    ) {
-                        val nk = pack(nx, cy - 1, nz)
-                        if ((newPowerMap[nk] ?: 0) < nextPower) {
-                            newPowerMap[nk] = nextPower
-                            queue.addLast(nk to nextPower)
+
+                    // Dust resting on top of a metal block energizes it so signal passes straight down/through
+                    if (cy - 1 >= 0 && isMetalConductor(world.getBlock(cx, cy - 1, cz))) {
+                        val belowKey = pack(cx, cy - 1, cz)
+                        if ((newMetalPowerMap[belowKey] ?: 0) < nextPower) {
+                            newMetalPowerMap[belowKey] = nextPower
+                            queue.addLast(Triple(belowKey, nextPower, true))
                         }
                     }
                 }
@@ -1291,8 +1363,14 @@ class RedstoneEngine {
             // Compute weakly powered solid blocks underneath or pointed-to by lit Redstone dust
             fun wireConnectsAt(wx: Int, wy: Int, wz: Int, dx: Int, dz: Int): Boolean {
                 if (isWireConnectable(world.getBlock(wx + dx, wy, wz + dz))) return true
-                if (!world.getBlock(wx, wy + 1, wz).isSolid && world.getBlock(wx + dx, wy + 1, wz + dz) == BlockType.REDSTONE) return true
-                if (!world.getBlock(wx + dx, wy, wz + dz).isSolid && world.getBlock(wx + dx, wy - 1, wz + dz) == BlockType.REDSTONE) return true
+                if (wy + 1 < Chunk.HEIGHT &&
+                    !isOpaqueCutoff(world.getBlock(wx, wy + 1, wz)) &&
+                    world.getBlock(wx + dx, wy + 1, wz + dz) == BlockType.REDSTONE
+                ) return true
+                if (wy - 1 >= 0 &&
+                    !isOpaqueCutoff(world.getBlock(wx + dx, wy, wz + dz)) &&
+                    world.getBlock(wx + dx, wy - 1, wz + dz) == BlockType.REDSTONE
+                ) return true
                 return false
             }
 
@@ -1324,7 +1402,7 @@ class RedstoneEngine {
                 }
             }
 
-            // Mark chunks dirty for any Redstone wires whose power level or lit state changed
+            // Mark chunks dirty for any Redstone wires or metal conductors whose power level changed
             for ((k, oldPwr) in redstonePower) {
                 val newPwr = newPowerMap[k] ?: 0
                 if (newPwr != oldPwr) {
@@ -1337,8 +1415,20 @@ class RedstoneEngine {
                     markChunkDirtyAt(world, unpackX(k), unpackZ(k), lightChanged = true, y = unpackY(k))
                 }
             }
+            for ((k, oldPwr) in metalPower) {
+                if ((newMetalPowerMap[k] ?: 0) != oldPwr) {
+                    markChunkDirtyAt(world, unpackX(k), unpackZ(k))
+                }
+            }
+            for ((k, newPwr) in newMetalPowerMap) {
+                if (newPwr > 0 && !metalPower.containsKey(k)) {
+                    markChunkDirtyAt(world, unpackX(k), unpackZ(k))
+                }
+            }
             redstonePower.clear()
             redstonePower.putAll(newPowerMap)
+            metalPower.clear()
+            metalPower.putAll(newMetalPowerMap)
 
             // 3. Schedule Redstone Torch inverter transitions (1 tick = 0.10s)
             for ((tKey, torch) in redstoneTorches) {
@@ -1350,7 +1440,9 @@ class RedstoneEngine {
                 val sy = ty + torch.attachedDir.dy
                 val sz = tz + torch.attachedDir.dz
                 val sKey = pack(sx, sy, sz)
-                val supportPowered = strongBlocks.contains(sKey) || weakBlocks.contains(sKey)
+                val supportPowered = strongBlocks.contains(sKey) ||
+                    weakBlocks.contains(sKey) ||
+                    (newMetalPowerMap[sKey] ?: 0) > 0
                 val desiredLit = !supportPowered
                 if (desiredLit != torch.pendingLit) {
                     redstoneTorches[tKey] = torch.copy(pendingLit = desiredLit, countdownSec = 0.10f)
@@ -1384,6 +1476,7 @@ class RedstoneEngine {
                 val backBlock = world.getBlock(bx, by, bz)
 
                 val backInputPowered = (newPowerMap[backKey] ?: 0) > 0 ||
+                    (newMetalPowerMap[backKey] ?: 0) > 0 ||
                     strongBlocks.contains(backKey) ||
                     weakBlocks.contains(backKey) ||
                     backBlock == BlockType.REDSTONE_BLOCK ||
@@ -1407,7 +1500,11 @@ class RedstoneEngine {
 
             fun isBlockExternallyPowered(x: Int, y: Int, z: Int, excludeFacing: BlockFacing? = null): Boolean {
                 val selfKey = pack(x, y, z)
-                if (strongOutputs.contains(selfKey) || strongBlocks.contains(selfKey) || weakBlocks.contains(selfKey)) {
+                if (strongOutputs.contains(selfKey) ||
+                    strongBlocks.contains(selfKey) ||
+                    weakBlocks.contains(selfKey) ||
+                    (newMetalPowerMap[selfKey] ?: 0) > 0
+                ) {
                     return true
                 }
                 for (f in BlockFacing.values()) {
@@ -1418,6 +1515,7 @@ class RedstoneEngine {
                     if (ny !in 0 until Chunk.HEIGHT) continue
                     val nk = pack(nx, ny, nz)
                     if ((newPowerMap[nk] ?: 0) > 0) return true
+                    if ((newMetalPowerMap[nk] ?: 0) > 0) return true
                     if (strongBlocks.contains(nk) || weakBlocks.contains(nk)) return true
                     if (world.getBlock(nx, ny, nz) == BlockType.REDSTONE_BLOCK) return true
                     val adjTorch = redstoneTorches[nk]
@@ -1710,6 +1808,7 @@ class RedstoneEngine {
         val toKey = pack(tx, ty, tz)
 
         redstonePower.remove(fromKey)?.let { redstonePower[toKey] = it }
+        metalPower.remove(fromKey)?.let { metalPower[toKey] = it }
         repeaters.remove(fromKey)?.let { repeaters[toKey] = it }
         pistons.remove(fromKey)?.let { pistons[toKey] = it }
         redstoneTorches.remove(fromKey)?.let { redstoneTorches[toKey] = it }

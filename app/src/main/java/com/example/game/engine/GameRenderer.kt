@@ -204,7 +204,15 @@ class GameRenderer(
             BlockType.CRAFTING_TABLE -> "Craft"
             BlockType.FURNACE, BlockType.FURNACE_LIT -> "Smelt"
             BlockType.TNT -> if (currentHeldBlock == BlockType.FLINT_AND_STEEL) "Ignite TNT" else null
-            else -> null
+            else -> {
+                val block = world.getBlock(hit.hitX, hit.hitY, hit.hitZ)
+                if (RedstoneEngine.isMetalConductor(block)) {
+                    val pwr = world.redstoneEngine.getConductorPowerLevel(hit.hitX, hit.hitY, hit.hitZ)
+                    if (pwr > 0) "Conducting: $pwr/15" else null
+                } else {
+                    null
+                }
+            }
         }
     }
 
