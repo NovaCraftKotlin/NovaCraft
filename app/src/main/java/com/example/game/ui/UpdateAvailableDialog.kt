@@ -44,7 +44,7 @@ import com.example.game.engine.GitHubReleaseInfo
 import com.example.game.engine.GitHubUpdateChecker
 
 /**
- * Minecraft Bedrock beveled modal notifying the player when a newer release drops
+ * Modern Minecraft Bedrock "Ore UI" modal notifying the player when a newer release drops
  * on GitHub Releases (`NovaCraftKotlin/NovaCraft`).
  */
 @Composable
@@ -76,16 +76,17 @@ fun UpdateAvailableDialog(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth(0.92f)
-                    .widthIn(max = 500.dp)
+                    .widthIn(max = 510.dp)
                     .padding(12.dp)
             ) {
                 val isCompactHeight = maxHeight < 380.dp
 
                 MinecraftBeveledPanel(
-                    darkTheme = true,
+                    darkTheme = false,
                     borderWidth = 2.dp,
-                    bevelWidth = 3.dp,
-                    contentPadding = if (isCompactHeight) 10.dp else 14.dp,
+                    bevelWidth = 2.dp,
+                    contentPadding = if (isCompactHeight) 12.dp else 16.dp,
+                    accentTopBarColor = McColors.GoldAccent,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -94,7 +95,6 @@ fun UpdateAvailableDialog(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 8.dp else 12.dp)
                     ) {
-                        // Header bar with update badge & close button
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -102,9 +102,9 @@ fun UpdateAvailableDialog(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(40.dp)
-                                    .background(McColors.GreenBase)
-                                    .border(1.5.dp, McColors.GreenLight),
+                                    .size(42.dp)
+                                    .background(Color(0xFF1F381A))
+                                    .border(1.5.dp, McColors.EmeraldGlow),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -127,7 +127,7 @@ fun UpdateAvailableDialog(
                                 )
                                 Text(
                                     text = "GitHub • ${GitHubUpdateChecker.REPO_SLUG}",
-                                    fontSize = 11.5.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     fontFamily = FontFamily.Monospace,
                                     color = McColors.TextMuted,
@@ -142,7 +142,7 @@ fun UpdateAvailableDialog(
                             )
                         }
 
-                        // Version comparison pill row
+                        // Ore UI version comparison chips
                         MinecraftInsetBox(
                             backgroundColor = McColors.DarkInsetBg,
                             modifier = Modifier.fillMaxWidth()
@@ -150,29 +150,43 @@ fun UpdateAvailableDialog(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    .padding(horizontal = 11.dp, vertical = 9.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = "Installed: v$currentVersion",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = McColors.TextMuted
-                                    )
-                                    Text(
-                                        text = "New: v${release.displayVersion}",
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = Color(0xFF66E25A),
-                                        modifier = Modifier.testTag("update_new_version_label")
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .background(Color(0xFF282A30))
+                                            .border(1.dp, McColors.OreDivider)
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            text = "Installed: v$currentVersion",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = McColors.TextMuted
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .background(Color(0xFF1B3A14))
+                                            .border(1.dp, McColors.EmeraldGlow)
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            text = "New: v${release.displayVersion}",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = Color(0xFF9DF284),
+                                            modifier = Modifier.testTag("update_new_version_label")
+                                        )
+                                    }
                                 }
                                 if (release.releaseTitle.isNotBlank()) {
                                     Text(
@@ -187,10 +201,9 @@ fun UpdateAvailableDialog(
                             }
                         }
 
-                        // Optional summarized release notes
                         if (release.notesSummary.isNotBlank()) {
                             MinecraftInsetBox(
-                                backgroundColor = Color(0xFF151619),
+                                backgroundColor = Color(0xFF141518),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(max = if (isCompactHeight) 84.dp else 132.dp)
@@ -199,26 +212,25 @@ fun UpdateAvailableDialog(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .verticalScroll(rememberScrollState())
-                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        .padding(horizontal = 11.dp, vertical = 9.dp)
                                 ) {
                                     Text(
                                         text = release.notesSummary,
                                         fontSize = 11.5.sp,
                                         lineHeight = 16.sp,
-                                        color = Color(0xFFD5D8E0)
+                                        color = McColors.TextMuted
                                     )
                                 }
                             }
                         }
 
-                        // Action buttons (>= 48dp touch targets via MinecraftButton)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             MinecraftButton(
                                 text = stringResource(R.string.update_action_later),
-                                style = McButtonStyle.STONE,
+                                style = McButtonStyle.DARK_STONE,
                                 fontSize = 13.sp,
                                 onClick = onDismiss,
                                 modifier = Modifier

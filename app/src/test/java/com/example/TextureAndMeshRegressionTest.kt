@@ -824,4 +824,61 @@ class TextureAndMeshRegressionTest {
             particles.update(0.03f, world)
         }
     }
+
+    @Test
+    fun v121_realisticSoundEngine_qualityAndUniqueness_pass() {
+        assertEquals(44100, GameSoundEngine.SAMPLE_RATE)
+
+        for (sound in GameSound.values()) {
+            assertTrue("${sound.name} should have at least 2 variants", sound.variantCount >= 2)
+            val v0 = GameSoundEngine.synthesizeSamples(sound, variant = 0)
+            val v1 = GameSoundEngine.synthesizeSamples(sound, variant = 1)
+            assertFalse("${sound.name} variants must be acoustically distinct", v0.contentEquals(v1))
+
+            for (v in 0 until sound.variantCount) {
+                val samples = if (v == 0) v0 else if (v == 1) v1 else GameSoundEngine.synthesizeSamples(sound, variant = v)
+                var sum = 0.0
+                var sumSq = 0.0
+                var maxAbs = 0
+                for (s in samples) {
+                    val si = s.toInt()
+                    sum += si
+                    sumSq += si.toDouble() * si.toDouble()
+                    val a = kotlin.math.abs(si)
+                    if (a > maxAbs) maxAbs = a
+                }
+                val mean = sum / samples.size
+                val rms = kotlin.math.sqrt(sumSq / samples.size)
+                assertTrue("${sound.name} v$v should be audible (rms=$rms)", rms > 80.0)
+                assertTrue("${sound.name} v$v should not hard-clip (maxAbs=$maxAbs)", maxAbs <= 32500)
+                assertTrue("${sound.name} v$v DC offset must stay tiny (mean=$mean)", kotlin.math.abs(mean) < 350.0)
+
+                val wav = GameSoundEngine.buildWavBytes(samples)
+                val headerRate = (wav[24].toInt() and 0xFF) or
+                    ((wav[25].toInt() and 0xFF) shl 8) or
+                    ((wav[26].toInt() and 0xFF) shl 16) or
+                    ((wav[27].toInt() and 0xFF) shl 24)
+                assertEquals(44100, headerRate)
+            }
+        }
+
+        // Verify previously shared sound branches now have unique physical Foley recipes
+        val distinctPairs = listOf(
+            GameSound.STEP_DIRT to GameSound.PLACE_GRASS,
+            GameSound.STEP_STONE to GameSound.PLACE_STONE,
+            GameSound.STEP_WOOD to GameSound.PLACE_WOOD,
+            GameSound.STEP_SAND to GameSound.PLACE_SAND,
+            GameSound.BREAK_GRASS to GameSound.BREAK_DIRT,
+            GameSound.CLICK_LEVER to GameSound.CLICK_BUTTON,
+            GameSound.DOOR_OPEN to GameSound.DOOR_CLOSE,
+            GameSound.CHEST_OPEN to GameSound.CHEST_CLOSE,
+            GameSound.PISTON_EXTEND to GameSound.PISTON_RETRACT
+        )
+        for ((a, b) in distinctPairs) {
+            val sa = GameSoundEngine.synthesizeSamples(a, variant = 0)
+            val sb = GameSoundEngine.synthesizeSamples(b, variant = 0)
+            assertFalse("${a.name} and ${b.name} must produce distinct waveforms", sa.contentEquals(sb))
+        }
+    }
 }
+

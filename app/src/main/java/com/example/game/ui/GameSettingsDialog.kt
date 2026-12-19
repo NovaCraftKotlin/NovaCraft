@@ -1,6 +1,7 @@
 package com.example.game.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,12 +72,10 @@ enum class SettingsCategory(val label: String, val icon: ImageVector) {
 }
 
 /**
- * Authentic MCPE (Minecraft Pocket Edition) Two-Pane Settings Screen:
- * - Left sidebar tabs: Touch, Video, Game
- * - Touch Settings: Sensitivity, Invert Y-Axis, Auto-Jump, Vibration Feedback
- * - Video Settings: Camera Perspective (First Person default, Third Person Back, Third Person Front),
- *   FOV, Render Distance Fog, View Bobbing
- * - Game Settings: Always Day, Regenerate World (in-game), Version info
+ * Modern Minecraft Bedrock "Ore UI" Two-Pane Settings Screen:
+ * - Dark beveled Ore UI header & sidebar with emerald left-bar active tab indicator
+ * - Animated sharp-edged MinecraftOreToggle switches & emerald sliders
+ * - High-contrast light typography across all setting cards
  */
 @Composable
 fun GameSettingsDialog(
@@ -118,7 +117,7 @@ fun GameSettingsDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xA606090F))
+                .background(Color(0xB306080C))
                 .safeDrawingPadding(),
             contentAlignment = Alignment.Center
         ) {
@@ -129,25 +128,26 @@ fun GameSettingsDialog(
                 contentAlignment = Alignment.Center
             ) {
                 val isCompactWidth = maxWidth < 500.dp
-                val sidebarWidth = if (isCompactWidth) 108.dp else 148.dp
+                val sidebarWidth = if (isCompactWidth) 112.dp else 156.dp
 
                 MinecraftBeveledPanel(
                     darkTheme = false,
                     borderWidth = 2.dp,
-                    bevelWidth = 2.5.dp,
+                    bevelWidth = 2.dp,
                     contentPadding = 0.dp,
+                    accentTopBarColor = McColors.EmeraldGlow,
                     modifier = Modifier
                         .fillMaxSize()
-                        .widthIn(max = 820.dp)
+                        .widthIn(max = 840.dp)
                         .testTag("settings_dialog")
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
-                        // ---------------- 1. TOP MCPE SETTINGS HEADER ----------------
+                        // ---------------- 1. TOP ORE UI SETTINGS HEADER ----------------
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color(0xFFB3B4B8))
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                .background(McColors.OreHeaderBg)
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (onBackToPause != null) {
@@ -159,7 +159,7 @@ fun GameSettingsDialog(
                                     onClick = onBackToPause,
                                     modifier = Modifier.testTag("settings_back_button")
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
                             }
 
                             MinecraftShadowText(
@@ -167,8 +167,7 @@ fun GameSettingsDialog(
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Black,
                                 fontFamily = FontFamily.Monospace,
-                                color = McColors.TextDark,
-                                shadowColor = Color(0x66FFFFFF),
+                                color = McColors.TextLight,
                                 modifier = Modifier.weight(1f),
                                 maxLines = 1
                             )
@@ -193,21 +192,20 @@ fun GameSettingsDialog(
                                 .fillMaxWidth()
                                 .weight(1f)
                         ) {
-                            // LEFT MCPE CATEGORY TABS
+                            // LEFT ORE UI CATEGORY SIDEBAR
                             Column(
                                 modifier = Modifier
                                     .width(sidebarWidth)
                                     .fillMaxHeight()
-                                    .background(Color(0xFFA9AAAC))
+                                    .background(McColors.OreBgDeep)
                                     .verticalScroll(rememberScrollState())
                                     .padding(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 for (category in SettingsCategory.values()) {
-                                    val isSelected = selectedCategory == category
                                     McSettingsCategoryTab(
                                         category = category,
-                                        isSelected = isSelected,
+                                        isSelected = selectedCategory == category,
                                         onClick = { selectedCategory = category },
                                         modifier = Modifier.testTag("settings_tab_${category.name.lowercase()}")
                                     )
@@ -223,8 +221,8 @@ fun GameSettingsDialog(
 
                             // RIGHT SCROLLABLE SETTINGS PANE
                             MinecraftInsetBox(
-                                backgroundColor = Color(0xFF2B2C30),
-                                bevelWidth = 2.dp,
+                                backgroundColor = McColors.OreBg,
+                                bevelWidth = 1.5.dp,
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
@@ -234,11 +232,11 @@ fun GameSettingsDialog(
                                         .fillMaxSize()
                                         .verticalScroll(rememberScrollState())
                                         .padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     when (selectedCategory) {
                                         SettingsCategory.TOUCH -> {
-                                            McSectionHeader(title = "Touch Controls")
+                                            MinecraftOreSectionTitle(text = "TOUCH CONTROLS", accentColor = McColors.EmeraldGlow)
 
                                             McSliderSetting(
                                                 title = "Touch Sensitivity",
@@ -276,18 +274,21 @@ fun GameSettingsDialog(
                                         }
 
                                         SettingsCategory.VIDEO -> {
-                                            McSectionHeader(title = "Video & Camera")
+                                            MinecraftOreSectionTitle(text = "VIDEO & CAMERA", accentColor = McColors.DiamondAccent)
 
-                                            // Camera Perspective Changer
                                             Column(
-                                                modifier = Modifier.fillMaxWidth(),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(McColors.OreSurface)
+                                                    .border(1.dp, McColors.OreDivider)
+                                                    .padding(11.dp),
                                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
                                                 Text(
                                                     text = "Camera Perspective",
                                                     fontSize = 13.sp,
                                                     fontWeight = FontWeight.ExtraBold,
-                                                    color = Color.White
+                                                    color = McColors.TextLight
                                                 )
                                                 Text(
                                                     text = "Choose First Person (default) or Third Person views",
@@ -330,19 +331,19 @@ fun GameSettingsDialog(
                                                 testTag = "view_bobbing_switch"
                                             )
 
-                                            // Render Resolution Quality Selector
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .background(McColors.DarkInsetBg)
-                                                    .padding(10.dp),
+                                                    .background(McColors.OreSurface)
+                                                    .border(1.dp, McColors.OreDivider)
+                                                    .padding(11.dp),
                                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
                                                 Text(
                                                     text = "Graphics Quality (Resolution Scale)",
                                                     fontSize = 13.sp,
                                                     fontWeight = FontWeight.ExtraBold,
-                                                    color = Color.White
+                                                    color = McColors.TextLight
                                                 )
                                                 Text(
                                                     text = "Lower resolution boosts FPS on 4 GB devices",
@@ -356,12 +357,14 @@ fun GameSettingsDialog(
                                                 )
                                             }
 
-                                            Column(
+                                            Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .background(McColors.DarkInsetBg)
-                                                    .padding(10.dp),
-                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                    .background(McColors.OreSurface)
+                                                    .border(1.dp, McColors.OreDivider)
+                                                    .padding(11.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Text(
                                                     text = "Graphics Backend",
@@ -374,13 +377,13 @@ fun GameSettingsDialog(
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.Black,
                                                     fontFamily = FontFamily.Monospace,
-                                                    color = McColors.SplashYellow
+                                                    color = McColors.DiamondAccent
                                                 )
                                             }
                                         }
 
                                         SettingsCategory.AUDIO -> {
-                                            McSectionHeader(title = "Audio & Sound Effects")
+                                            MinecraftOreSectionTitle(text = "AUDIO & REALISTIC SFX", accentColor = McColors.GoldAccent)
 
                                             McToggleSetting(
                                                 title = "Sound Effects",
@@ -422,7 +425,7 @@ fun GameSettingsDialog(
                                                 }
                                             }
 
-                                            McSectionHeader(title = "World & Game")
+                                            MinecraftOreSectionTitle(text = "WORLD & GAME", accentColor = McColors.EmeraldGlow)
 
                                             McToggleSetting(
                                                 title = "Always Day",
@@ -432,12 +435,12 @@ fun GameSettingsDialog(
                                                 testTag = "always_day_switch"
                                             )
 
-                                            // External games/novacraft Storage Panel
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .background(McColors.DarkInsetBg)
-                                                    .padding(10.dp),
+                                                    .background(McColors.OreSurface)
+                                                    .border(1.dp, McColors.OreDivider)
+                                                    .padding(11.dp),
                                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
                                                 val st = syncStatus
@@ -445,7 +448,7 @@ fun GameSettingsDialog(
                                                     text = "Storage (games/novacraft)",
                                                     fontSize = 13.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = Color.White
+                                                    color = McColors.TextLight
                                                 )
                                                 val statusSummary = when {
                                                     st == null -> "Checking storage status..."
@@ -457,7 +460,7 @@ fun GameSettingsDialog(
                                                 Text(
                                                     text = statusSummary,
                                                     fontSize = 11.sp,
-                                                    color = if (st?.novacraftFolderReady == true) Color(0xFF7BE875) else McColors.TextMuted
+                                                    color = if (st?.novacraftFolderReady == true) Color(0xFF9DF284) else McColors.TextMuted
                                                 )
                                                 if (st != null && !st.hasPermission) {
                                                     MinecraftButton(
@@ -492,15 +495,16 @@ fun GameSettingsDialog(
                                                 Column(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .background(McColors.DarkInsetBg)
-                                                        .padding(10.dp),
+                                                        .background(McColors.OreSurface)
+                                                        .border(1.dp, McColors.OreDivider)
+                                                        .padding(11.dp),
                                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
                                                     Text(
                                                         text = "Regenerate Current Terrain",
                                                         fontSize = 13.sp,
                                                         fontWeight = FontWeight.Bold,
-                                                        color = Color.White
+                                                        color = McColors.TextLight
                                                     )
                                                     Text(
                                                         text = "Rebuilds chunks for the current world seed and resets your spawn height.",
@@ -524,8 +528,9 @@ fun GameSettingsDialog(
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .background(McColors.DarkInsetBg)
-                                                    .padding(10.dp),
+                                                    .background(McColors.OreSurface)
+                                                    .border(1.dp, McColors.OreDivider)
+                                                    .padding(11.dp),
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
@@ -539,7 +544,7 @@ fun GameSettingsDialog(
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     fontFamily = FontFamily.Monospace,
-                                                    color = McColors.SplashYellow
+                                                    color = Color(0xFF9DF284)
                                                 )
                                             }
                                         }
@@ -561,63 +566,50 @@ private fun McSettingsCategoryTab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bg = if (isSelected) McColors.GreenBase else McColors.StoneBtnBase
-    val contentColor = if (isSelected) Color.White else McColors.TextDark
+    val bg = if (isSelected) McColors.OreSurfaceElevated else Color.Transparent
+    val contentColor = if (isSelected) McColors.TextLight else McColors.TextMuted
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
-            .background(McColors.OuterBorder)
-            .padding(1.5.dp)
             .background(bg)
+            .then(if (isSelected) Modifier.border(1.dp, McColors.OreHighlight) else Modifier)
             .clickable {
                 GameSoundEngine.play(GameSound.UI_CLICK)
                 onClick()
-            }
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            },
         contentAlignment = Alignment.CenterStart
     ) {
+        if (isSelected) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .width(3.5.dp)
+                    .height(30.dp)
+                    .background(McColors.EmeraldGlow)
+            )
+        }
         Row(
+            modifier = Modifier.padding(start = 12.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             Icon(
                 imageVector = category.icon,
                 contentDescription = category.label,
-                tint = contentColor,
+                tint = if (isSelected) McColors.EmeraldGlow else McColors.TextSubtle,
                 modifier = Modifier.size(18.dp)
             )
             Text(
                 text = category.label,
                 fontSize = 13.sp,
-                fontWeight = if (isSelected) FontWeight.Black else FontWeight.Bold,
+                fontWeight = if (isSelected) FontWeight.Black else FontWeight.SemiBold,
                 color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
-    }
-}
-
-@Composable
-private fun McSectionHeader(title: String) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        MinecraftShadowText(
-            text = title,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Black,
-            fontFamily = FontFamily.Monospace,
-            color = McColors.SplashYellow,
-            maxLines = 1
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.5.dp)
-                .background(Color(0xFF474950))
-        )
     }
 }
 
@@ -634,8 +626,9 @@ private fun McSliderSetting(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(McColors.DarkInsetBg)
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .background(McColors.OreSurface)
+            .border(1.dp, McColors.OreDivider)
+            .padding(horizontal = 11.dp, vertical = 9.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -647,7 +640,7 @@ private fun McSliderSetting(
                     text = title,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = McColors.TextLight,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -662,15 +655,16 @@ private fun McSliderSetting(
             Spacer(modifier = Modifier.width(8.dp))
             Box(
                 modifier = Modifier
-                    .background(Color(0xFF2D2E32))
+                    .background(Color(0xFF1A2B16))
+                    .border(1.dp, McColors.EmeraldGlow.copy(alpha = 0.7f))
                     .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
                 Text(
                     text = valueText,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Black,
                     fontFamily = FontFamily.Monospace,
-                    color = McColors.SplashYellow,
+                    color = Color(0xFF9DF284),
                     maxLines = 1
                 )
             }
@@ -680,9 +674,9 @@ private fun McSliderSetting(
             onValueChange = onValueChange,
             valueRange = valueRange,
             colors = SliderDefaults.colors(
-                thumbColor = McColors.GreenLight,
+                thumbColor = McColors.TextLight,
                 activeTrackColor = McColors.GreenBase,
-                inactiveTrackColor = Color(0xFF4C4E54)
+                inactiveTrackColor = Color(0xFF454852)
             ),
             modifier = Modifier.testTag(testTag)
         )
@@ -700,13 +694,14 @@ private fun McToggleSetting(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 52.dp)
-            .background(McColors.DarkInsetBg)
+            .defaultMinSize(minHeight = 56.dp)
+            .background(McColors.OreSurface)
+            .border(1.dp, McColors.OreDivider)
             .clickable {
                 GameSoundEngine.play(GameSound.UI_CLICK)
                 onCheckedChange(!checked)
             }
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .padding(horizontal = 11.dp, vertical = 9.dp)
             .testTag(testTag),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -716,7 +711,7 @@ private fun McToggleSetting(
                 text = title,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = McColors.TextLight,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -729,25 +724,9 @@ private fun McToggleSetting(
             )
         }
 
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(12.dp))
 
-        // Authentic MCPE Pixel Switch
-        Box(
-            modifier = Modifier
-                .width(54.dp)
-                .height(28.dp)
-                .background(McColors.OuterBorder)
-                .padding(1.5.dp)
-                .background(if (checked) McColors.GreenBase else Color(0xFF4B4D52))
-                .padding(2.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .align(if (checked) Alignment.CenterEnd else Alignment.CenterStart)
-                    .size(width = 22.dp, height = 21.dp)
-                    .background(McColors.StoneBtnBase)
-            )
-        }
+        MinecraftOreToggle(checked = checked)
     }
 }
 
@@ -812,14 +791,14 @@ private fun CameraOptionChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val border = if (isSelected) McColors.GreenLight else McColors.OuterBorder
-    val bg = if (isSelected) McColors.GreenBase else Color(0xFF3A3C42)
+    val border = if (isSelected) McColors.EmeraldGlow else McColors.OuterBorder
+    val bg = if (isSelected) Color(0xFF24451C) else McColors.OreBgDeep
 
     Box(
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
             .background(border)
-            .padding(2.dp)
+            .padding(1.5.dp)
             .background(bg)
             .clickable {
                 GameSoundEngine.play(GameSound.UI_CLICK)
@@ -836,7 +815,7 @@ private fun CameraOptionChip(
                 Icon(
                     imageVector = Icons.Default.Check,
                     contentDescription = "Selected",
-                    tint = Color.White,
+                    tint = Color(0xFF9DF284),
                     modifier = Modifier.size(14.dp)
                 )
             }
@@ -844,7 +823,7 @@ private fun CameraOptionChip(
                 text = label,
                 fontSize = 11.5.sp,
                 fontWeight = if (isSelected) FontWeight.Black else FontWeight.SemiBold,
-                color = Color.White,
+                color = if (isSelected) Color(0xFFDCFFE0) else McColors.TextLight,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )

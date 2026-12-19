@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,7 +35,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.ceil
 
 enum class WorldLoadMode {
     GENERATING,
@@ -43,8 +42,8 @@ enum class WorldLoadMode {
 }
 
 /**
- * Mojang-inspired fullscreen boot splash screen for Astara Studios.
- * Shown immediately on app launch while atlases, skins, and engine caches load.
+ * Mojang-inspired fullscreen boot splash screen for Astara Studios
+ * with clean geometric emblem and crisp white modern progress bar.
  */
 @Composable
 fun AstaraSplashScreen(
@@ -82,7 +81,6 @@ fun AstaraSplashScreen(
         ) {
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Center Astara Studios Isometric Cube + Star Emblem + Bold Wordmark
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -97,7 +95,6 @@ fun AstaraSplashScreen(
                         val cx = w / 2f
                         val cy = h / 2f
 
-                        // Outer rotated diamond/square crest
                         val frame = Path().apply {
                             moveTo(cx, h * 0.04f)
                             lineTo(w * 0.96f, cy)
@@ -107,7 +104,6 @@ fun AstaraSplashScreen(
                         }
                         drawPath(frame, color = Color.White)
 
-                        // Inner crimson cutout
                         val inner = Path().apply {
                             moveTo(cx, h * 0.16f)
                             lineTo(w * 0.84f, cy)
@@ -117,7 +113,6 @@ fun AstaraSplashScreen(
                         }
                         drawPath(inner, color = Color(0xFFD01925))
 
-                        // Bold 4-point Astara Star / Voxel Spark inside crest
                         val star = Path().apply {
                             moveTo(cx, h * 0.23f)
                             lineTo(cx + w * 0.09f, cy - h * 0.09f)
@@ -155,7 +150,6 @@ fun AstaraSplashScreen(
                 }
             }
 
-            // Bottom Mojang-style Crisp White Progress Bar
             Column(
                 modifier = Modifier
                     .widthIn(max = 380.dp)
@@ -166,10 +160,10 @@ fun AstaraSplashScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(18.dp)
+                        .height(16.dp)
                         .background(Color.White)
                         .padding(2.dp)
-                        .background(Color(0xFFC81824))
+                        .background(Color(0xFFC21622))
                         .padding(2.dp)
                         .testTag("astara_splash_progress")
                 ) {
@@ -196,8 +190,8 @@ fun AstaraSplashScreen(
 }
 
 /**
- * Authentic Minecraft dirt-backdrop World Generating & World Loading screen
- * with a live 5x5 chunk grid map animation and green progress bar.
+ * Modern Minecraft Bedrock "Ore UI" World Generating & World Loading screen
+ * with deepslate mosaic backdrop, 5x5 spiral chunk map, and emerald progress bar.
  */
 @Composable
 fun WorldLoadingScreen(
@@ -217,128 +211,114 @@ fun WorldLoadingScreen(
         WorldLoadMode.LOADING -> "Loading World"
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("world_loading_screen"),
-        contentAlignment = Alignment.Center
+    MinecraftTiledBackdrop(
+        modifier = Modifier.testTag("world_loading_screen")
     ) {
-        // Classic repeating tiled Minecraft dirt wall background
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val tileSize = 48.dp.toPx()
-            val sub = tileSize / 4f
-            val cols = ceil(size.width / tileSize).toInt() + 1
-            val rows = ceil(size.height / tileSize).toInt() + 1
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .padding(horizontal = 20.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            MinecraftBeveledPanel(
+                darkTheme = false,
+                borderWidth = 2.dp,
+                bevelWidth = 2.dp,
+                contentPadding = 22.dp,
+                accentTopBarColor = McColors.EmeraldGlow,
+                modifier = Modifier
+                    .widthIn(max = 440.dp)
+                    .fillMaxWidth(0.9f)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    MinecraftShadowText(
+                        text = headline,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = FontFamily.Monospace,
+                        color = McColors.TextLight,
+                        maxLines = 1
+                    )
 
-            drawRect(color = Color(0xFF3E291A))
-
-            val palette = arrayOf(
-                Color(0xFF47301F),
-                Color(0xFF382517),
-                Color(0xFF543926),
-                Color(0xFF2F1E12)
-            )
-
-            for (r in 0 until rows) {
-                for (c in 0 until cols) {
-                    val baseX = c * tileSize
-                    val baseY = r * tileSize
-                    for (sy in 0 until 4) {
-                        for (sx in 0 until 4) {
-                            val hash = ((c * 31 + sx * 17) xor (r * 23 + sy * 13)) and 3
-                            drawRect(
-                                color = palette[hash],
-                                topLeft = Offset(baseX + sx * sub, baseY + sy * sub),
-                                size = Size(sub + 0.5f, sub + 0.5f)
+                    if (worldName.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .background(Color(0xFF1A2B16))
+                                .border(1.dp, McColors.EmeraldGlow.copy(alpha = 0.7f))
+                                .padding(horizontal = 10.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = worldName,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                color = Color(0xFF9DF284),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
-                }
-            }
 
-            // Dark readability scrim
-            drawRect(color = Color(0x88080A0E))
-        }
-
-        Column(
-            modifier = Modifier
-                .widthIn(max = 420.dp)
-                .fillMaxWidth(0.84f)
-                .safeDrawingPadding()
-                .padding(horizontal = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            MinecraftShadowText(
-                text = headline,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace,
-                color = Color.White,
-                maxLines = 1
-            )
-
-            if (worldName.isNotBlank()) {
-                Text(
-                    text = worldName,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    color = McColors.SplashYellow,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
-                )
-            }
-
-            // Classic Minecraft 5x5 Chunk Map Generation Square
-            ChunkGridProgressMap(
-                progress = animatedProgress,
-                modifier = Modifier.size(92.dp)
-            )
-
-            Text(
-                text = stageLabel,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace,
-                color = Color(0xFFD6DAE2),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
-
-            // Green Pixel Progress Bar + Percentage
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(14.dp)
-                        .background(Color(0xFF1A1B1E))
-                        .padding(1.5.dp)
-                        .background(Color(0xFF3A3D42))
-                        .padding(1.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(animatedProgress.coerceAtLeast(0.02f))
-                            .background(Color(0xFF70DF3C))
+                    // 5x5 Spiral Chunk Loading Map
+                    ChunkGridProgressMap(
+                        progress = animatedProgress,
+                        modifier = Modifier.size(94.dp)
                     )
-                }
 
-                Text(
-                    text = "${(animatedProgress * 100).toInt()}%",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    color = Color(0xFFB7C0CC),
-                    maxLines = 1
-                )
+                    Text(
+                        text = stageLabel,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace,
+                        color = McColors.TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+
+                    // Crisp Modern Ore UI Emerald Progress Bar + Percentage
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(14.dp)
+                                .background(McColors.OuterBorder)
+                                .padding(1.5.dp)
+                                .background(Color(0xFF141518))
+                                .padding(1.5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(animatedProgress.coerceAtLeast(0.02f))
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            colors = listOf(McColors.GreenBase, McColors.EmeraldGlow)
+                                        )
+                                    )
+                            )
+                        }
+
+                        Text(
+                            text = "${(animatedProgress * 100).toInt()}%",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = FontFamily.Monospace,
+                            color = McColors.TextLight,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
     }
@@ -355,9 +335,9 @@ private fun ChunkGridProgressMap(
     Canvas(modifier = modifier) {
         val grid = 5
         val border = 3.dp.toPx()
-        drawRect(color = Color(0xFF141518))
+        drawRect(color = McColors.OuterBorder)
         drawRect(
-            color = Color(0xFF2B2D33),
+            color = Color(0xFF18191D),
             topLeft = Offset(border, border),
             size = Size(size.width - border * 2, size.height - border * 2)
         )
@@ -366,7 +346,6 @@ private fun ChunkGridProgressMap(
         val cell = innerSize / grid
         val gap = 1.5.dp.toPx()
 
-        // Order cells from center chunk (2,2) outward by Euclidean squared distance
         val orderedCells = ArrayList<Pair<Int, Int>>(25)
         for (r in 0 until grid) {
             for (c in 0 until grid) {
@@ -381,10 +360,10 @@ private fun ChunkGridProgressMap(
 
         val litCount = (progress.coerceIn(0f, 1f) * 25f).toInt().coerceIn(1, 25)
         val terrainColors = arrayOf(
-            Color(0xFF5FA648), // Grass
-            Color(0xFF4F8E3B), // Forest
-            Color(0xFF3D74C4), // Water
-            Color(0xFF8C9096)  // Stone peak
+            Color(0xFF5FA648),
+            Color(0xFF4F8E3B),
+            Color(0xFF3D74C4),
+            Color(0xFF8C9096)
         )
 
         for (i in 0 until 25) {
@@ -394,7 +373,7 @@ private fun ChunkGridProgressMap(
                 if (r == 2 && c == 2) Color(0xFF7AE852)
                 else terrainColors[(r * 7 + c * 3) and 3]
             } else {
-                Color(0xFF3D4047)
+                Color(0xFF2D3037)
             }
             drawRect(
                 color = color,

@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -40,14 +41,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.example.game.engine.BlockType
 import com.example.BuildConfig
+import com.example.game.engine.BlockType
 import com.example.game.engine.CameraPerspective
 
 /**
- * MCPE-styled In-Game Pause Menu:
- * - Left column with 3 primary buttons: Resume, Settings, Exit
- * - Right side world info + live Player Character showcase
+ * Modern Minecraft Bedrock "Ore UI" In-Game Pause Menu:
+ * - Left column floating Ore UI action stack: Resume, Settings, Save & Quit
+ * - Right side world info summary + animated Player Paper Doll showcase
  */
 @Composable
 fun GamePauseDialog(
@@ -71,7 +72,7 @@ fun GamePauseDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0x990A0A0C))
+                .background(Color(0xA608090C))
                 .safeDrawingPadding()
                 .testTag("game_pause_dialog"),
             contentAlignment = Alignment.Center
@@ -83,25 +84,26 @@ fun GamePauseDialog(
                 contentAlignment = Alignment.Center
             ) {
                 val isCompactWidth = maxWidth < 520.dp
-                val leftColWidth = if (isCompactWidth) 168.dp else 210.dp
-                val dollHeight = (maxHeight * 0.48f).coerceIn(104.dp, 168.dp)
+                val leftColWidth = if (isCompactWidth) 174.dp else 218.dp
+                val dollHeight = (maxHeight * 0.48f).coerceIn(104.dp, 174.dp)
                 val dollWidth = dollHeight * 0.56f
 
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .widthIn(max = 840.dp),
+                        .widthIn(max = 860.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // ==========================================
-                    // 1. LEFT MENU: 3 BUTTONS (RESUME, SETTINGS, EXIT)
+                    // 1. LEFT MENU: ORE UI ACTION STACK
                     // ==========================================
                     MinecraftBeveledPanel(
                         darkTheme = false,
                         borderWidth = 2.dp,
-                        bevelWidth = 2.5.dp,
-                        contentPadding = 12.dp,
+                        bevelWidth = 2.dp,
+                        contentPadding = 14.dp,
+                        accentTopBarColor = McColors.EmeraldGlow,
                         modifier = Modifier
                             .width(leftColWidth)
                             .verticalScroll(rememberScrollState())
@@ -116,16 +118,23 @@ fun GamePauseDialog(
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Black,
                                 fontFamily = FontFamily.Monospace,
-                                color = McColors.TextDark,
-                                shadowColor = Color(0x66FFFFFF),
+                                color = McColors.TextLight,
+                                letterSpacing = 0.8.sp,
                                 maxLines = 1
                             )
 
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(1.dp)
+                                    .background(McColors.OreDivider)
+                            )
+
                             MinecraftButton(
-                                text = "Resume",
+                                text = "Resume Game",
                                 style = McButtonStyle.PRIMARY_GREEN,
                                 leadingIcon = Icons.Default.PlayArrow,
-                                fontSize = 15.sp,
+                                fontSize = 14.5.sp,
                                 onClick = onResume,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -136,7 +145,7 @@ fun GamePauseDialog(
                                 text = "Settings",
                                 style = McButtonStyle.STONE,
                                 leadingIcon = Icons.Default.Settings,
-                                fontSize = 15.sp,
+                                fontSize = 14.5.sp,
                                 onClick = onOpenSettings,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -144,10 +153,10 @@ fun GamePauseDialog(
                             )
 
                             MinecraftButton(
-                                text = "Exit",
+                                text = "Save & Quit",
                                 style = McButtonStyle.DANGER,
                                 leadingIcon = Icons.AutoMirrored.Filled.ExitToApp,
-                                fontSize = 15.sp,
+                                fontSize = 14.sp,
                                 onClick = onExitToTitle,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -157,13 +166,13 @@ fun GamePauseDialog(
                     }
 
                     // ==========================================
-                    // 2. RIGHT SIDE: WORLD SUMMARY + CHARACTER ON RIGHT
+                    // 2. RIGHT SIDE: WORLD SUMMARY + CHARACTER
                     // ==========================================
                     MinecraftBeveledPanel(
                         darkTheme = true,
                         borderWidth = 2.dp,
-                        bevelWidth = 2.5.dp,
-                        contentPadding = 12.dp,
+                        bevelWidth = 2.dp,
+                        contentPadding = 14.dp,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
@@ -178,7 +187,6 @@ fun GamePauseDialog(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // World summary info
                             Column(
                                 modifier = Modifier
                                     .weight(1.15f)
@@ -191,28 +199,28 @@ fun GamePauseDialog(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     MinecraftInsetBox(
-                                        backgroundColor = Color(0xFF3E4147),
-                                        bevelWidth = 2.dp,
+                                        backgroundColor = Color(0xFF191B20),
+                                        bevelWidth = 1.5.dp,
                                         contentAlignment = Alignment.Center,
-                                        modifier = Modifier.size(44.dp)
+                                        modifier = Modifier.size(48.dp)
                                     ) {
                                         IsometricBlockIcon(
                                             block = if (isFlat) BlockType.BEDROCK else BlockType.GRASS,
-                                            size = 32.dp
+                                            size = 34.dp
                                         )
                                     }
 
                                     Column(modifier = Modifier.weight(1f)) {
                                         MinecraftShadowText(
                                             text = worldName,
-                                            fontSize = 16.sp,
+                                            fontSize = 16.5.sp,
                                             fontWeight = FontWeight.Black,
-                                            color = Color.White,
+                                            color = McColors.TextLight,
                                             maxLines = 1
                                         )
-                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Spacer(modifier = Modifier.height(3.dp))
                                         Text(
-                                            text = "${if (isFlat) "Flat" else "Infinite"} • Seed $worldSeed",
+                                            text = "${if (isFlat) "Flat" else "Infinite"}  •  Seed $worldSeed",
                                             fontSize = 11.sp,
                                             color = McColors.TextMuted,
                                             maxLines = 1,
@@ -221,43 +229,60 @@ fun GamePauseDialog(
                                     }
                                 }
 
+                                MinecraftOreSectionTitle(text = "SESSION INFO", accentColor = McColors.EmeraldGlow)
+
                                 MinecraftInsetBox(
                                     backgroundColor = McColors.DarkInsetBg,
-                                    bevelWidth = 2.dp,
+                                    bevelWidth = 1.5.dp,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(
-                                        modifier = Modifier.padding(10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        modifier = Modifier.padding(11.dp),
+                                        verticalArrangement = Arrangement.spacedBy(7.dp)
                                     ) {
                                         PauseInfoRow(label = "Camera", value = cameraPerspective.label)
                                         PauseInfoRow(label = "Version", value = "NovaCraft v${BuildConfig.VERSION_NAME}")
-                                        PauseInfoRow(label = "Save", value = "Auto-saved on Exit")
+                                        PauseInfoRow(label = "Storage", value = "Auto-saved on Exit")
                                     }
                                 }
 
                                 Text(
-                                    text = "Tip: Open Settings to switch between First Person, Third Person Back, and Third Person Front camera styles.",
-                                    fontSize = 10.5.sp,
-                                    lineHeight = 14.sp,
-                                    color = McColors.TextMuted,
+                                    text = "Tip: Open Settings to switch between First Person, Third Person Back, and Third Person Front views.",
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp,
+                                    color = McColors.TextSubtle,
                                     maxLines = 3,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
 
-                            // Rightmost Player Character Panel
-                            Column(
+                            // Rightmost Player Paper Doll Pedestal
+                            Box(
                                 modifier = Modifier
                                     .weight(0.85f)
                                     .fillMaxHeight()
-                                    .background(Color(0xFF18181A))
-                                    .border(1.5.dp, Color(0xFF3E3F44))
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color(0xFF17191E),
+                                                Color(0xFF1E222A),
+                                                Color(0xFF131518)
+                                            )
+                                        )
+                                    )
+                                    .border(1.dp, McColors.OreDivider)
                                     .padding(8.dp)
                                     .testTag("pause_character_panel"),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                                contentAlignment = Alignment.Center
                             ) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(bottom = 14.dp)
+                                        .fillMaxWidth(0.55f)
+                                        .height(6.dp)
+                                        .background(Color(0x4D3C8527))
+                                )
                                 MinecraftCharacterPaperDoll(
                                     skinBitmap = skinBitmap,
                                     skinRevision = skinRevision,
@@ -295,7 +320,7 @@ private fun PauseInfoRow(label: String, value: String) {
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
-            color = McColors.SplashYellow,
+            color = Color(0xFF9DF284),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

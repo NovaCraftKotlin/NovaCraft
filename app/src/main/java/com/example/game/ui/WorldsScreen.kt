@@ -2,6 +2,7 @@ package com.example.game.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,10 +56,10 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Minecraft Bedrock-styled Worlds Tab:
- * - Tiled dirt/deepslate backdrop
- * - Stone pixel-beveled top header with Back and Create New buttons
- * - Recessed world list panel with zero horizontal/vertical overflow
+ * Modern Minecraft Bedrock "Ore UI" Worlds Screen:
+ * - Deepslate mosaic backdrop
+ * - Crisp dark header bar with world count badge, Back & Create New CTAs
+ * - High-contrast dark beveled world cards with emerald Play and red-accent Delete actions
  */
 @Composable
 fun WorldsScreen(
@@ -91,20 +92,21 @@ fun WorldsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 780.dp)
+                    .widthIn(max = 820.dp)
             ) {
-                // ---------------- 1. MINECRAFT STONE HEADER BAR ----------------
+                // ---------------- 1. ORE UI HEADER BAR ----------------
                 MinecraftBeveledPanel(
                     darkTheme = false,
                     borderWidth = 2.dp,
-                    bevelWidth = 2.5.dp,
-                    contentPadding = 6.dp,
+                    bevelWidth = 2.dp,
+                    contentPadding = 8.dp,
+                    accentTopBarColor = McColors.EmeraldGlow,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         MinecraftButton(
                             text = if (isCompactWidth) "" else "Back",
@@ -115,19 +117,35 @@ fun WorldsScreen(
                             modifier = Modifier.testTag("worlds_back_button")
                         )
 
-                        Box(
+                        Row(
                             modifier = Modifier.weight(1f),
-                            contentAlignment = Alignment.Center
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
                         ) {
                             MinecraftShadowText(
                                 text = "Worlds",
                                 fontSize = 19.sp,
                                 fontWeight = FontWeight.Black,
                                 fontFamily = FontFamily.Monospace,
-                                color = McColors.TextDark,
-                                shadowColor = Color(0x66FFFFFF),
+                                color = McColors.TextLight,
                                 maxLines = 1
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .background(Color(0xFF1A2B16))
+                                    .border(1.dp, McColors.EmeraldGlow.copy(alpha = 0.8f))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "${worlds.size}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = Color(0xFF9DF284),
+                                    maxLines = 1
+                                )
+                            }
                         }
 
                         MinecraftButton(
@@ -147,8 +165,8 @@ fun WorldsScreen(
                 MinecraftBeveledPanel(
                     darkTheme = true,
                     borderWidth = 2.dp,
-                    bevelWidth = 2.5.dp,
-                    contentPadding = 8.dp,
+                    bevelWidth = 2.dp,
+                    contentPadding = 10.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
@@ -162,19 +180,20 @@ fun WorldsScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier.padding(16.dp)
                             ) {
-                                IsometricBlockIcon(block = BlockType.GRASS, size = 48.dp)
-                                Spacer(modifier = Modifier.height(10.dp))
+                                IsometricBlockIcon(block = BlockType.GRASS, size = 54.dp)
+                                Spacer(modifier = Modifier.height(12.dp))
                                 MinecraftShadowText(
                                     text = "No Saved Worlds",
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontFamily = FontFamily.Monospace,
                                     color = McColors.TextLight,
                                     maxLines = 1
                                 )
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(5.dp))
                                 Text(
-                                    text = "Tap Create New to generate a world.",
-                                    fontSize = 12.sp,
+                                    text = "Tap Create New to generate your first world.",
+                                    fontSize = 12.5.sp,
                                     color = McColors.TextMuted,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
@@ -201,7 +220,7 @@ fun WorldsScreen(
             }
         }
 
-        // ---------------- 3. MINECRAFT DELETE CONFIRMATION MODAL ----------------
+        // ---------------- 3. ORE UI DELETE CONFIRMATION MODAL ----------------
         worldToDelete?.let { target ->
             Dialog(
                 onDismissRequest = { worldToDelete = null },
@@ -209,12 +228,13 @@ fun WorldsScreen(
             ) {
                 MinecraftBeveledPanel(
                     darkTheme = false,
-                    borderWidth = 2.5.dp,
-                    bevelWidth = 3.dp,
-                    contentPadding = 14.dp,
+                    borderWidth = 2.dp,
+                    bevelWidth = 2.dp,
+                    contentPadding = 16.dp,
+                    accentTopBarColor = McColors.DangerLight,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 420.dp)
+                        .widthIn(max = 430.dp)
                         .padding(16.dp)
                 ) {
                     Column(
@@ -226,8 +246,7 @@ fun WorldsScreen(
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Black,
                             fontFamily = FontFamily.Monospace,
-                            color = McColors.TextDark,
-                            shadowColor = Color(0x66FFFFFF)
+                            color = McColors.TextLight
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         MinecraftInsetBox(
@@ -237,8 +256,9 @@ fun WorldsScreen(
                             Text(
                                 text = "Permanently delete '${target.name}'? This action cannot be undone.",
                                 fontSize = 13.sp,
-                                color = McColors.TextLight,
-                                modifier = Modifier.padding(10.dp)
+                                color = McColors.TextMuted,
+                                lineHeight = 18.sp,
+                                modifier = Modifier.padding(12.dp)
                             )
                         }
                         Spacer(modifier = Modifier.height(14.dp))
@@ -248,7 +268,7 @@ fun WorldsScreen(
                         ) {
                             MinecraftButton(
                                 text = "Cancel",
-                                style = McButtonStyle.STONE,
+                                style = McButtonStyle.DARK_STONE,
                                 onClick = { worldToDelete = null },
                                 modifier = Modifier.weight(1f)
                             )
@@ -283,112 +303,123 @@ private fun MinecraftWorldCard(
         val sdf = SimpleDateFormat("MMM d • HH:mm", Locale.getDefault())
         sdf.format(Date(metadata.lastPlayed))
     }
+    val accent = if (isFlat) Color(0xFFD68C45) else McColors.EmeraldGlow
 
-    MinecraftBeveledPanel(
-        darkTheme = false,
-        borderWidth = 2.dp,
-        bevelWidth = 2.dp,
-        contentPadding = 8.dp,
+    Box(
         modifier = Modifier
             .fillMaxWidth()
+            .background(McColors.OuterBorder)
+            .padding(1.5.dp)
+            .background(McColors.OreSurfaceElevated)
             .clickable(onClick = onPlay)
             .testTag("world_item_${metadata.id}")
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Recessed World Thumbnail Slot
-            MinecraftInsetBox(
-                backgroundColor = Color(0xFF3E4147),
-                bevelWidth = 2.dp,
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(50.dp)
-            ) {
-                IsometricBlockIcon(
-                    block = if (isFlat) BlockType.BEDROCK else BlockType.GRASS,
-                    size = 38.dp
-                )
-            }
-
-            Spacer(modifier = Modifier.width(10.dp))
-
-            // World Details (ellipsis-protected so badges & buttons never overflow)
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = metadata.name,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = McColors.TextDark,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .background(McColors.OuterBorder)
-                            .padding(1.dp)
-                            .background(if (isFlat) Color(0xFF8C5225) else McColors.GreenBase)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = if (isFlat) "FLAT" else "INFINITE",
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = FontFamily.Monospace,
-                            color = Color.White,
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(3.dp))
-
-                Text(
-                    text = "$displayDate • Seed ${metadata.seed}",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = McColors.TextDarkMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            // Play Button (>=48dp height)
-            MinecraftButton(
-                text = if (isCompact) "" else "Play",
-                leadingIcon = Icons.Default.PlayArrow,
-                style = McButtonStyle.PRIMARY_GREEN,
-                fontSize = 13.sp,
-                onClick = onPlay
-            )
-
-            Spacer(modifier = Modifier.width(6.dp))
-
-            // Delete Button (48dp touch target)
+        // Left vertical mode indicator stripe
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .background(McColors.OuterBorder)
-                    .padding(1.5.dp)
-                    .background(McColors.DarkBtnBase)
-                    .clickable(onClick = onDelete)
-                    .testTag("delete_world_${metadata.id}"),
-                contentAlignment = Alignment.Center
+                    .width(4.dp)
+                    .height(74.dp)
+                    .background(accent)
+            )
+
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = "Delete World",
-                    tint = Color(0xFFFF6B6B),
-                    modifier = Modifier.size(20.dp)
+                // Recessed World Thumbnail Well
+                MinecraftInsetBox(
+                    backgroundColor = Color(0xFF191B20),
+                    bevelWidth = 1.5.dp,
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(52.dp)
+                ) {
+                    IsometricBlockIcon(
+                        block = if (isFlat) BlockType.BEDROCK else BlockType.GRASS,
+                        size = 38.dp
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                // World Details
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        MinecraftShadowText(
+                            text = metadata.name,
+                            fontSize = 15.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = McColors.TextLight,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .background(if (isFlat) Color(0xFF472B12) else Color(0xFF1B3A14))
+                                .border(1.dp, accent.copy(alpha = 0.85f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = if (isFlat) "FLAT" else "INFINITE",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = FontFamily.Monospace,
+                                color = if (isFlat) Color(0xFFFFD0A1) else Color(0xFFA8F591),
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Text(
+                        text = "$displayDate  •  Seed ${metadata.seed}",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = McColors.TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                // Play Button (>=48dp height)
+                MinecraftButton(
+                    text = if (isCompact) "" else "Play",
+                    leadingIcon = Icons.Default.PlayArrow,
+                    style = McButtonStyle.PRIMARY_GREEN,
+                    fontSize = 13.sp,
+                    onClick = onPlay
                 )
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                // Delete Button (48dp touch target)
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .background(McColors.OuterBorder)
+                        .padding(1.5.dp)
+                        .background(Color(0xFF2B1C1C))
+                        .border(1.dp, Color(0xFF6B2D2B))
+                        .clickable(onClick = onDelete)
+                        .testTag("delete_world_${metadata.id}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = "Delete World",
+                        tint = Color(0xFFFF7A76),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }

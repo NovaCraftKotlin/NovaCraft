@@ -101,8 +101,8 @@ private data class DragSession(
 )
 
 /**
- * Authentic classic Minecraft #C6C6C6 beveled Creative & Survival Inventory GUI.
- * All 5 tabs (including the Chest / Inventory tab) share one unified classic Minecraft aesthetic.
+ * Modern Minecraft Bedrock "Ore UI" (1.21+) Creative & Survival Inventory GUI.
+ * All 5 tabs (including Inventory & 2x2 Crafting) share one crisp dark architectural Ore UI palette.
  */
 @Composable
 fun CreativeInventoryDialog(
@@ -329,7 +329,7 @@ fun CreativeInventoryDialog(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
-                val tabHeight = (maxHeight * 0.125f).coerceIn(36.dp, 50.dp)
+                val tabHeight = (maxHeight * 0.13f).coerceIn(48.dp, 54.dp)
                 val catalogAndHotbarAvail = (maxHeight - tabHeight - 96.dp).coerceAtLeast(110.dp)
                 val slotByWidth = ((maxWidth - 44.dp) / 10.3f).coerceAtLeast(24.dp)
                 val slotByHeight = (catalogAndHotbarAvail / 3.45f).coerceAtLeast(28.dp)
@@ -395,12 +395,13 @@ fun CreativeInventoryDialog(
                         )
                     }
 
-                    // 2. Unified classic Minecraft #C6C6C6 beveled stone panel for ALL tabs
+                    // 2. Unified Modern Ore UI dark beveled panel for ALL tabs
                     MinecraftBeveledPanel(
                         darkTheme = false,
                         borderWidth = 2.dp,
-                        bevelWidth = 2.5.dp,
-                        contentPadding = 6.dp,
+                        bevelWidth = 2.dp,
+                        contentPadding = 8.dp,
+                        accentTopBarColor = McColors.EmeraldGlow,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
@@ -409,46 +410,45 @@ fun CreativeInventoryDialog(
                             modifier = Modifier.fillMaxSize(),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            // Classic Header / Search & Close Strip
+                            // Ore UI Header / Search & Close Strip
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
+                                MinecraftShadowText(
                                     text = selectedGroup.label,
-                                    fontSize = 13.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.Black,
                                     fontFamily = FontFamily.Monospace,
-                                    color = Color(0xFF404040),
+                                    color = McColors.TextLight,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 170.dp)
+                                    modifier = Modifier.widthIn(max = 180.dp)
                                 )
 
                                 Spacer(modifier = Modifier.width(8.dp))
 
                                 if (selectedGroup == CreativeGroup.INVENTORY) {
                                     Spacer(modifier = Modifier.weight(1f))
-                                    // Classic Minecraft stone toggle button for 1x / Stack placement
+                                    // Ore UI toggle button for 1x / Stack placement
                                     Box(
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
                                             .background(McColors.OuterBorder)
                                             .padding(1.5.dp)
                                             .background(
-                                                if (placeSingleMode) McColors.GreenBase else McColors.StoneBtnBase
+                                                if (placeSingleMode) McColors.GreenBase else McColors.DarkBtnBase
                                             )
                                             .clickable { placeSingleMode = !placeSingleMode }
-                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                            .padding(horizontal = 10.dp, vertical = 5.dp)
                                             .testTag("inventory_single_mode_toggle"),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             text = if (placeSingleMode) "Place: 1x" else "Place: Stack",
-                                            fontSize = 10.sp,
+                                            fontSize = 10.5.sp,
                                             fontWeight = FontWeight.Black,
                                             fontFamily = FontFamily.Monospace,
-                                            color = if (placeSingleMode) Color.White else McColors.TextDark,
+                                            color = McColors.TextLight,
                                             maxLines = 1
                                         )
                                     }
@@ -627,10 +627,10 @@ fun CreativeInventoryDialog(
                                                 ) {
                                                     Text(
                                                         text = "Backpack",
-                                                        fontSize = 10.sp,
+                                                        fontSize = 10.5.sp,
                                                         fontWeight = FontWeight.Black,
                                                         fontFamily = FontFamily.Monospace,
-                                                        color = Color(0xFF404040)
+                                                        color = McColors.TextMuted
                                                     )
                                                     Backpack3x9Grid(
                                                         mainInventorySlots = mainInventorySlots,
@@ -802,10 +802,10 @@ fun CreativeInventoryDialog(
                                     }
                                 }
                             } else {
-                                // Classic 9-column Creative Catalog Grid
+                                // Ore UI 9-column Creative Catalog Grid
                                 MinecraftInsetBox(
-                                    backgroundColor = Color(0xFF707070),
-                                    bevelWidth = 2.dp,
+                                    backgroundColor = McColors.DarkInsetBg,
+                                    bevelWidth = 1.5.dp,
                                     contentAlignment = Alignment.TopCenter,
                                     modifier = Modifier
                                         .weight(1f)
@@ -956,11 +956,11 @@ fun CreativeInventoryDialog(
 
                                 Spacer(modifier = Modifier.width(6.dp))
 
-                                // Clear / Destroy Item Slot (classic muted red recessed slot)
+                                // Clear / Destroy Item Slot (Ore UI dark crimson well)
                                 MinecraftSlotFrame(
-                                    backgroundColor = if (isHoveringTrash) Color(0xFFDC2626) else Color(0xFF9C5454),
+                                    backgroundColor = if (isHoveringTrash) McColors.DangerBase else Color(0xFF3E1D1D),
                                     isHighlighted = isHoveringTrash,
-                                    highlightColor = Color(0xFFFF6B6B),
+                                    highlightColor = McColors.DangerLight,
                                     modifier = Modifier
                                         .size(slotSize)
                                         .onGloballyPositioned { trashRect = it.boundsInRoot() }
@@ -1029,8 +1029,8 @@ private fun ClassicInventoryCharacterBox(
     modifier: Modifier = Modifier
 ) {
     MinecraftInsetBox(
-        backgroundColor = Color.Black,
-        bevelWidth = 2.dp,
+        backgroundColor = Color(0xFF0E1014),
+        bevelWidth = 1.5.dp,
         contentAlignment = Alignment.Center,
         modifier = modifier
     ) {
@@ -1089,18 +1089,18 @@ private fun MinecraftTopTab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bg = if (selected) McColors.StonePanelBg else Color(0xFF949494)
-    val topHighlight = if (selected) McColors.StonePanelLight else Color(0xFFB5B5B5)
-    val rightShadow = McColors.StonePanelDark
+    val bg = if (selected) McColors.OreSurface else McColors.OreBgDeep
+    val topHighlight = if (selected) McColors.EmeraldGlow else Color(0xFF3C3F47)
+    val rightShadow = Color(0xFF101114)
     val borderColor = McColors.OuterBorder
     val displayHeight = if (selected) height else (height - 4.dp)
 
     Box(
         modifier = modifier
-            .defaultMinSize(minHeight = 40.dp)
+            .defaultMinSize(minHeight = 48.dp)
             .height(displayHeight)
             .drawBehind {
-                val bw = 2.dp.toPx()
+                val bw = (if (selected) 3.dp else 1.5.dp).toPx()
                 val pad = 1.5.dp.toPx()
                 drawRect(color = borderColor, topLeft = Offset.Zero, size = Size(size.width, pad))
                 drawRect(color = borderColor, topLeft = Offset.Zero, size = Size(pad, size.height))
@@ -1119,8 +1119,12 @@ private fun MinecraftTopTab(
                     size = Size(size.width - pad * 2, size.height - pad)
                 )
                 drawRect(color = topHighlight, topLeft = Offset(pad, pad), size = Size(size.width - pad * 2, bw))
-                drawRect(color = topHighlight, topLeft = Offset(pad, pad), size = Size(bw, size.height - pad))
-                drawRect(color = rightShadow, topLeft = Offset(size.width - pad - bw, pad), size = Size(bw, size.height - pad))
+                drawRect(
+                    color = if (selected) Color(0xFF4C505A) else Color(0xFF2D3036),
+                    topLeft = Offset(pad, pad + bw),
+                    size = Size(1.5.dp.toPx(), size.height - pad - bw)
+                )
+                drawRect(color = rightShadow, topLeft = Offset(size.width - pad - 1.5.dp.toPx(), pad), size = Size(1.5.dp.toPx(), size.height - pad))
             }
             .clickable {
                 GameSoundEngine.play(GameSound.UI_CLICK)
@@ -1211,9 +1215,9 @@ private fun CreativeCatalogSlot(
             .testTag("catalog_item_${block.name.lowercase()}")
     ) {
         MinecraftSlotFrame(
-            backgroundColor = if (isInspected) Color(0xFFA0A0A8) else McColors.SlotBg,
+            backgroundColor = if (isInspected) Color(0xFF283924) else McColors.SlotBg,
             isHighlighted = isInspected,
-            highlightColor = Color(0xFFE0E0E0),
+            highlightColor = McColors.EmeraldGlow,
             modifier = Modifier.fillMaxSize()
         ) {
             IsometricBlockIcon(
@@ -1297,7 +1301,7 @@ private fun PersonalCrafting2x2Panel(
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Black,
                 fontFamily = FontFamily.Monospace,
-                color = Color(0xFF404040)
+                color = McColors.TextLight
             )
             if (craftSlots.any { !it.isEmpty }) {
                 Box(
@@ -1305,18 +1309,18 @@ private fun PersonalCrafting2x2Panel(
                         .minimumInteractiveComponentSize()
                         .background(McColors.OuterBorder)
                         .padding(1.dp)
-                        .background(McColors.StoneBtnBase)
+                        .background(McColors.DarkBtnBase)
                         .clickable(onClick = onClearCraft)
-                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
                         .testTag("inv_craft_clear_button"),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "Clear",
-                        fontSize = 9.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.Black,
                         fontFamily = FontFamily.Monospace,
-                        color = McColors.TextDark
+                        color = McColors.TextLight
                     )
                 }
             }
@@ -1360,7 +1364,7 @@ private fun PersonalCrafting2x2Panel(
             }
 
             // Classic blocky gray/green crafting arrow
-            val arrowColor = if (matchedRecipe != null) Color(0xFF47B33D) else Color(0xFF8B8B8B)
+            val arrowColor = if (matchedRecipe != null) McColors.EmeraldGlow else Color(0xFF4B4F5A)
             Canvas(modifier = Modifier.size(width = 22.dp, height = 16.dp)) {
                 val shaftH = size.height * 0.38f
                 val shaftY = (size.height - shaftH) / 2f
@@ -1381,9 +1385,9 @@ private fun PersonalCrafting2x2Panel(
             val resultStack = matchedRecipe?.result ?: ItemStack.EMPTY
             val resultSize = (slotSize + 2.dp).coerceAtMost(56.dp)
             MinecraftSlotFrame(
-                backgroundColor = if (!resultStack.isEmpty) Color(0xFF6B8A68) else McColors.SlotBg,
+                backgroundColor = if (!resultStack.isEmpty) Color(0xFF23421D) else McColors.SlotBg,
                 isHighlighted = !resultStack.isEmpty,
-                highlightColor = Color(0xFF55FF55),
+                highlightColor = McColors.EmeraldGlow,
                 modifier = Modifier
                     .size(resultSize)
                     .clickable(enabled = !resultStack.isEmpty, onClick = onCraftOutputTap)

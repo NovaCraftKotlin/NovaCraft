@@ -2,6 +2,7 @@ package com.example.game.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,10 +53,10 @@ import com.example.game.engine.WorldSaveData
 import com.example.game.engine.WorldSaveManager
 
 /**
- * Minecraft-styled Create New World Screen:
- * - Stone pixel-beveled header and footer pinned outside the scroll container
- * - Dark inset Minecraft text fields for World Name & Seed
- * - Responsive Infinite / Flat selector cards with zero overflow
+ * Modern Minecraft Bedrock "Ore UI" Create New World Screen:
+ * - Dark beveled Ore UI header & pinned bottom footer
+ * - Sectioned form cards with crisp emerald accents and high-contrast light labels
+ * - Recessed dark text fields & Infinite/Flat selector cards
  */
 @Composable
 fun CreateWorldScreen(
@@ -64,7 +65,7 @@ fun CreateWorldScreen(
 ) {
     val context = LocalContext.current
     var worldName by remember { mutableStateOf("New World") }
-    var worldType by remember { mutableStateOf("infinite") } // "infinite" or "flat"
+    var worldType by remember { mutableStateOf("infinite") }
     var seedText by remember { mutableStateOf("${(100000..999999).random()}") }
 
     BackHandler {
@@ -88,14 +89,15 @@ fun CreateWorldScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 700.dp)
+                    .widthIn(max = 720.dp)
             ) {
-                // ---------------- 1. PINNED HEADER ----------------
+                // ---------------- 1. PINNED ORE UI HEADER ----------------
                 MinecraftBeveledPanel(
                     darkTheme = false,
                     borderWidth = 2.dp,
-                    bevelWidth = 2.5.dp,
-                    contentPadding = 6.dp,
+                    bevelWidth = 2.dp,
+                    contentPadding = 8.dp,
+                    accentTopBarColor = McColors.EmeraldGlow,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -119,25 +121,23 @@ fun CreateWorldScreen(
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Black,
                                 fontFamily = FontFamily.Monospace,
-                                color = McColors.TextDark,
-                                shadowColor = Color(0x66FFFFFF),
+                                color = McColors.TextLight,
                                 maxLines = 1
                             )
                         }
 
-                        // Balance header alignment cleanly
-                        Spacer(modifier = Modifier.width(if (isNarrow) 48.dp else 82.dp))
+                        Spacer(modifier = Modifier.width(if (isNarrow) 48.dp else 86.dp))
                     }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // ---------------- 2. SCROLLABLE MINECRAFT FORM PANEL ----------------
+                // ---------------- 2. SCROLLABLE ORE UI FORM PANEL ----------------
                 MinecraftBeveledPanel(
-                    darkTheme = false,
+                    darkTheme = true,
                     borderWidth = 2.dp,
-                    bevelWidth = 2.5.dp,
-                    contentPadding = 12.dp,
+                    bevelWidth = 2.dp,
+                    contentPadding = 14.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
@@ -146,17 +146,18 @@ fun CreateWorldScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         // WORLD NAME
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = "World Name",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = McColors.TextDark
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(McColors.OreSurface)
+                                .border(1.dp, McColors.OreDivider)
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            MinecraftOreSectionTitle(text = "WORLD NAME", accentColor = McColors.EmeraldGlow)
                             MinecraftTextField(
                                 value = worldName,
                                 onValueChange = { worldName = it },
@@ -167,14 +168,15 @@ fun CreateWorldScreen(
                         }
 
                         // WORLD TYPE SELECTOR
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = "World Type",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = McColors.TextDark
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(McColors.OreSurface)
+                                .border(1.dp, McColors.OreDivider)
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            MinecraftOreSectionTitle(text = "WORLD TYPE", accentColor = McColors.DiamondAccent)
                             if (isNarrow) {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     WorldTypeOptionCard(
@@ -226,14 +228,15 @@ fun CreateWorldScreen(
                         }
 
                         // WORLD SEED
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = "World Seed",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = McColors.TextDark
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(McColors.OreSurface)
+                                .border(1.dp, McColors.OreDivider)
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            MinecraftOreSectionTitle(text = "WORLD SEED", accentColor = McColors.GoldAccent)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -253,13 +256,14 @@ fun CreateWorldScreen(
                                         .background(McColors.OuterBorder)
                                         .padding(1.5.dp)
                                         .background(McColors.DarkBtnBase)
+                                        .border(1.dp, McColors.OreHighlight)
                                         .clickable { seedText = "${(100000..999999).random()}" },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Refresh,
                                         contentDescription = "Randomize Seed",
-                                        tint = Color.White,
+                                        tint = McColors.TextLight,
                                         modifier = Modifier.size(22.dp)
                                     )
                                 }
@@ -277,7 +281,7 @@ fun CreateWorldScreen(
                 ) {
                     MinecraftButton(
                         text = "Cancel",
-                        style = McButtonStyle.STONE,
+                        style = McButtonStyle.DARK_STONE,
                         onClick = onCancel,
                         modifier = Modifier
                             .weight(1f)
@@ -318,21 +322,21 @@ private fun MinecraftTextField(
 ) {
     MinecraftInsetBox(
         backgroundColor = McColors.DarkInsetBg,
-        bevelWidth = 2.dp,
+        bevelWidth = 1.5.dp,
         contentAlignment = Alignment.CenterStart,
         modifier = modifier.height(48.dp)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp),
+                .padding(horizontal = 12.dp),
             contentAlignment = Alignment.CenterStart
         ) {
             if (value.isEmpty()) {
                 Text(
                     text = placeholder,
                     fontSize = 14.sp,
-                    color = Color(0xFF7B7F89),
+                    color = McColors.TextSubtle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -342,12 +346,12 @@ private fun MinecraftTextField(
                 onValueChange = onValueChange,
                 singleLine = true,
                 textStyle = TextStyle(
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
+                    color = McColors.TextLight,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold,
                     fontFamily = FontFamily.SansSerif
                 ),
-                cursorBrush = SolidColor(McColors.SplashYellow),
+                cursorBrush = SolidColor(McColors.EmeraldGlow),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag(testTag)
@@ -365,33 +369,34 @@ private fun WorldTypeOptionCard(
     onSelect: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val frameColor = if (isSelected) McColors.GreenBase else McColors.OuterBorder
-    val innerBg = if (isSelected) Color(0xFF284321) else McColors.DarkPanelBg
+    val frameColor = if (isSelected) McColors.EmeraldGlow else McColors.OuterBorder
+    val innerBg = if (isSelected) Color(0xFF1F381A) else McColors.OreBgDeep
 
     Box(
         modifier = modifier
-            .defaultMinSize(minHeight = 68.dp)
+            .defaultMinSize(minHeight = 72.dp)
             .background(frameColor)
-            .padding(if (isSelected) 2.5.dp else 2.dp)
+            .padding(if (isSelected) 2.dp else 1.5.dp)
             .background(innerBg)
-            .clickable(onClick = onSelect)
-            .padding(10.dp),
+            .clickable(onClick = onSelect),
         contentAlignment = Alignment.CenterStart
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             MinecraftInsetBox(
-                backgroundColor = Color(0xFF1A1D22),
+                backgroundColor = Color(0xFF14161A),
                 bevelWidth = 1.5.dp,
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier.size(44.dp)
             ) {
-                IsometricBlockIcon(block = iconBlock, size = 30.dp)
+                IsometricBlockIcon(block = iconBlock, size = 32.dp)
             }
 
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(12.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Row(
@@ -400,29 +405,37 @@ private fun WorldTypeOptionCard(
                 ) {
                     Text(
                         text = title,
-                        fontSize = 14.sp,
+                        fontSize = 14.5.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = if (isSelected) Color(0xFF9DF284) else Color.White,
+                        color = if (isSelected) Color(0xFF9DF284) else McColors.TextLight,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (isSelected) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = "Selected",
-                            tint = Color(0xFF9DF284),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = description,
-                    fontSize = 11.sp,
-                    color = Color.White.copy(alpha = 0.72f),
-                    lineHeight = 14.sp,
+                    fontSize = 11.5.sp,
+                    color = McColors.TextMuted,
+                    lineHeight = 14.5.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        if (isSelected) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .background(McColors.GreenBase)
+                    .padding(3.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = "Selected",
+                    tint = Color.White,
+                    modifier = Modifier.size(13.dp)
                 )
             }
         }

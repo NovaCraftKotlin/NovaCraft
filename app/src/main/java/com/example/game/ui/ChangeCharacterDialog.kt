@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
@@ -38,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -57,10 +59,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Classic Minecraft #C6C6C6 beveled Skin & Character Dressing Room:
- * - Recessed black 3D character viewport with live drag-to-rotate model
- * - Classic stone-inset player name box ("Player1" default)
- * - Background PNG import via Android Photo Picker stored safely with triple-layer `.txt` backups
+ * Modern Minecraft Bedrock "Ore UI" Dressing Room / Skin Studio:
+ * - Dark beveled Ore UI panel with emerald top accent stripe
+ * - Radial spotlight pedestal stage behind interactive 3D character model
+ * - High-contrast light typography, recessed dark name box, triple-layer `.txt` backups
  */
 @Composable
 fun ChangeCharacterDialog(
@@ -113,7 +115,7 @@ fun ChangeCharacterDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xA607080A))
+                .background(Color(0xB306080C))
                 .safeDrawingPadding()
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -126,7 +128,7 @@ fun ChangeCharacterDialog(
                 modifier = Modifier
                     .fillMaxWidth(0.94f)
                     .fillMaxHeight(0.92f)
-                    .widthIn(max = 680.dp)
+                    .widthIn(max = 700.dp)
             ) {
                 val compactH = maxHeight < 340.dp
                 val isWide = maxWidth >= 470.dp
@@ -136,46 +138,56 @@ fun ChangeCharacterDialog(
                 MinecraftBeveledPanel(
                     darkTheme = false,
                     borderWidth = 2.dp,
-                    bevelWidth = 3.dp,
-                    contentPadding = 10.dp,
+                    bevelWidth = 2.dp,
+                    contentPadding = 12.dp,
+                    accentTopBarColor = McColors.EmeraldGlow,
                     modifier = Modifier.fillMaxSize()
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
-                        // Classic Minecraft Header
+                        // Ore UI Header
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Skin & Character",
-                                color = Color(0xFF404040),
-                                fontSize = if (compactH) 15.sp else 18.sp,
-                                fontWeight = FontWeight.Black,
-                                fontFamily = FontFamily.Monospace,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.weight(1f)
-                            )
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 4.dp, height = 18.dp)
+                                        .background(McColors.EmeraldGlow)
+                                )
+                                MinecraftShadowText(
+                                    text = "Dressing Room",
+                                    color = McColors.TextLight,
+                                    fontSize = if (compactH) 15.sp else 18.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontFamily = FontFamily.Monospace,
+                                    maxLines = 1
+                                )
+                            }
 
                             MinecraftCloseButton(
                                 onClick = onDismiss,
-                                visualSize = 32.dp,
+                                visualSize = 34.dp,
                                 modifier = Modifier.testTag("character_close_button")
                             )
                         }
 
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(8.dp))
 
                         if (isWide) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .weight(1f),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                ClassicCharacterViewport(
+                                OreCharacterViewport(
                                     playerName = editableName.trim().ifEmpty { PlayerProfileManager.DEFAULT_PLAYER_NAME },
                                     skinBitmap = skinBitmap,
                                     skinRevision = skinRevision,
@@ -186,7 +198,7 @@ fun ChangeCharacterDialog(
                                         .fillMaxHeight()
                                 )
 
-                                ClassicCharacterControls(
+                                OreCharacterControls(
                                     editableName = editableName,
                                     onNameChange = { editableName = it },
                                     hasCustomSkin = hasCustomSkin,
@@ -223,10 +235,10 @@ fun ChangeCharacterDialog(
                                     .fillMaxWidth()
                                     .weight(1f)
                                     .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                ClassicCharacterViewport(
+                                OreCharacterViewport(
                                     playerName = editableName.trim().ifEmpty { PlayerProfileManager.DEFAULT_PLAYER_NAME },
                                     skinBitmap = skinBitmap,
                                     skinRevision = skinRevision,
@@ -237,7 +249,7 @@ fun ChangeCharacterDialog(
                                         .height(previewHeight + 62.dp)
                                 )
 
-                                ClassicCharacterControls(
+                                OreCharacterControls(
                                     editableName = editableName,
                                     onNameChange = { editableName = it },
                                     hasCustomSkin = hasCustomSkin,
@@ -275,7 +287,7 @@ fun ChangeCharacterDialog(
 }
 
 @Composable
-private fun ClassicCharacterViewport(
+private fun OreCharacterViewport(
     playerName: String,
     skinBitmap: Bitmap,
     skinRevision: Int,
@@ -283,29 +295,37 @@ private fun ClassicCharacterViewport(
     previewHeight: Dp,
     modifier: Modifier = Modifier
 ) {
-    MinecraftInsetBox(
-        backgroundColor = Color.Black,
-        bevelWidth = 2.dp,
-        contentAlignment = Alignment.Center,
+    Box(
         modifier = modifier
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF14161B),
+                        Color(0xFF1E222B),
+                        Color(0xFF101216)
+                    )
+                )
+            )
+            .border(1.5.dp, McColors.OreDivider)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 6.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Box(
                 modifier = Modifier
-                    .background(Color(0x99000000))
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                    .background(Color(0xCC0D0E12))
+                    .border(1.dp, McColors.OreHighlight)
+                    .padding(horizontal = 10.dp, vertical = 3.dp)
             ) {
                 MinecraftShadowText(
                     text = playerName,
-                    fontSize = 11.sp,
+                    fontSize = 11.5.sp,
                     fontFamily = FontFamily.Monospace,
-                    color = McColors.SplashYellow,
+                    color = McColors.TextLight,
                     maxLines = 1
                 )
             }
@@ -316,6 +336,14 @@ private fun ClassicCharacterViewport(
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 8.dp)
+                        .fillMaxWidth(0.58f)
+                        .height(6.dp)
+                        .background(Color(0x553C8527))
+                )
                 MinecraftCharacter3DView(
                     skinBitmap = skinBitmap,
                     skinRevision = skinRevision,
@@ -327,10 +355,10 @@ private fun ClassicCharacterViewport(
 
             Text(
                 text = "Drag to rotate",
-                fontSize = 9.sp,
+                fontSize = 9.5.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
-                color = Color(0xFFAAAAAA),
+                color = McColors.TextSubtle,
                 maxLines = 1
             )
         }
@@ -338,7 +366,7 @@ private fun ClassicCharacterViewport(
 }
 
 @Composable
-private fun ClassicCharacterControls(
+private fun OreCharacterControls(
     editableName: String,
     onNameChange: (String) -> Unit,
     hasCustomSkin: Boolean,
@@ -355,19 +383,20 @@ private fun ClassicCharacterControls(
         modifier = modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "Player Name",
-                    color = Color(0xFF404040),
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = FontFamily.Monospace
-                )
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(McColors.OreBgDeep)
+                    .border(1.dp, McColors.OreDivider)
+                    .padding(11.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                MinecraftOreSectionTitle(text = "PLAYER NAME", accentColor = McColors.DiamondAccent)
 
                 MinecraftInsetBox(
-                    backgroundColor = Color.Black,
-                    bevelWidth = 2.dp,
+                    backgroundColor = McColors.DarkInsetBg,
+                    bevelWidth = 1.5.dp,
                     contentAlignment = Alignment.CenterStart,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -376,7 +405,7 @@ private fun ClassicCharacterControls(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp),
+                            .padding(horizontal = 11.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
                         BasicTextField(
@@ -389,9 +418,9 @@ private fun ClassicCharacterControls(
                                 )
                             },
                             singleLine = true,
-                            cursorBrush = SolidColor(McColors.SplashYellow),
+                            cursorBrush = SolidColor(McColors.EmeraldGlow),
                             textStyle = TextStyle(
-                                color = Color.White,
+                                color = McColors.TextLight,
                                 fontSize = 14.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold
@@ -403,7 +432,7 @@ private fun ClassicCharacterControls(
                         if (editableName.isEmpty()) {
                             Text(
                                 text = "Player1",
-                                color = Color(0xFF707070),
+                                color = McColors.TextSubtle,
                                 fontSize = 14.sp,
                                 fontFamily = FontFamily.Monospace
                             )
@@ -412,31 +441,39 @@ private fun ClassicCharacterControls(
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(McColors.OreBgDeep)
+                    .border(1.dp, McColors.OreDivider)
+                    .padding(11.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Skin File",
-                        color = Color(0xFF404040),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace
-                    )
-                    Text(
-                        text = "Auto-backed up",
-                        color = Color(0xFF2E5C25),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
+                    MinecraftOreSectionTitle(text = "SKIN FILE", accentColor = McColors.EmeraldGlow)
+                    Box(
+                        modifier = Modifier
+                            .background(Color(0xFF1B3A14))
+                            .border(1.dp, McColors.EmeraldGlow.copy(alpha = 0.7f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "BACKUP ON",
+                            color = Color(0xFF9DF284),
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
                 }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     MinecraftButton(
                         text = if (isImporting) "Saving..." else "Choose Skin",
@@ -463,7 +500,7 @@ private fun ClassicCharacterControls(
                 }
 
                 MinecraftInsetBox(
-                    backgroundColor = if (isErrorStatus) Color(0xFF5A1D1D) else Color(0xFF242426),
+                    backgroundColor = if (isErrorStatus) Color(0xFF471919) else McColors.DarkInsetBg,
                     bevelWidth = 1.5.dp,
                     contentAlignment = Alignment.CenterStart,
                     modifier = Modifier.fillMaxWidth()
@@ -475,12 +512,12 @@ private fun ClassicCharacterControls(
                             } else {
                                 "Classic Steve active. Pick a 64x64, 64x32, or 128x128 PNG skin."
                             },
-                        color = if (isErrorStatus) Color(0xFFFFAAAA) else Color(0xFFE0E0E0),
+                        color = if (isErrorStatus) Color(0xFFFFB0B0) else McColors.TextMuted,
                         fontSize = 10.5.sp,
                         fontFamily = FontFamily.Monospace,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp)
                     )
                 }
             }
@@ -490,7 +527,7 @@ private fun ClassicCharacterControls(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             MinecraftButton(
                 text = "Cancel",

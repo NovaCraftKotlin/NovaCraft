@@ -64,11 +64,10 @@ import com.example.game.engine.InventoryHelper
 import com.example.game.engine.ItemStack
 import kotlinx.coroutines.delay
 
-private val McHeaderText = Color(0xFF404040)
+private val McHeaderText = McColors.TextLight
 
 /**
- * Classic Minecraft recessed #8B8B8B square inventory slot with #373737 top-left shadow
- * and #FFFFFF bottom-right highlight, crisp stack counter, and durability bar.
+ * Modern Minecraft Ore UI recessed dark inventory slot with crisp highlight/shadow rims.
  */
 @Composable
 fun ItemSlotCell(
@@ -220,7 +219,7 @@ private fun MinecraftBlockyArrow(
             }
         }
 
-        drawArrowShape(Color(0xFF8B8B8B), size.width)
+        drawArrowShape(Color(0xFF3E414A), size.width)
         if (clamped > 0f) {
             drawArrowShape(fillColor, size.width * clamped)
         }
@@ -249,7 +248,7 @@ private fun MinecraftFlameIndicator(
             lineTo(w * 0.22f, h * 0.44f)
             close()
         }
-        drawPath(flamePath, color = Color(0xFF8B8B8B))
+        drawPath(flamePath, color = Color(0xFF3E414A))
         if (litFrac > 0f) {
             val fillH = h * litFrac
             val topY = h - fillH
@@ -373,8 +372,9 @@ fun ChestDialog(
                 MinecraftBeveledPanel(
                     darkTheme = false,
                     borderWidth = 2.dp,
-                    bevelWidth = 2.5.dp,
-                    contentPadding = 7.dp,
+                    bevelWidth = 2.dp,
+                    contentPadding = 8.dp,
+                    accentTopBarColor = McColors.GoldAccent,
                     modifier = Modifier
                         .width(panelWidth)
                         .heightIn(max = maxHeight)
@@ -405,10 +405,10 @@ fun ChestDialog(
                             )
                             Text(
                                 text = "${chestSlots.count { !it.isEmpty }}/27",
-                                fontSize = 10.sp,
+                                fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace,
-                                color = Color(0xFF5A5A5A),
+                                color = McColors.TextMuted,
                                 maxLines = 1
                             )
                             Spacer(modifier = Modifier.width(4.dp))
@@ -468,7 +468,7 @@ fun ChestDialog(
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = FontFamily.Monospace,
-                                        color = Color(0xFF2E5C25)
+                                        color = Color(0xFF9DF284)
                                     )
                                 }
                             }
@@ -721,8 +721,9 @@ fun CraftingTableDialog(
                 MinecraftBeveledPanel(
                     darkTheme = false,
                     borderWidth = 2.dp,
-                    bevelWidth = 2.5.dp,
-                    contentPadding = 7.dp,
+                    bevelWidth = 2.dp,
+                    contentPadding = 8.dp,
+                    accentTopBarColor = McColors.EmeraldGlow,
                     modifier = Modifier
                         .width(totalDialogWidth)
                         .heightIn(max = maxHeight)
@@ -767,17 +768,17 @@ fun CraftingTableDialog(
                                     modifier = Modifier.weight(1f)
                                 )
 
-                                // Classic Minecraft stone Recipe Book toggle button
+                                // Ore UI Recipe Book toggle button
                                 Box(
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
                                         .background(McColors.OuterBorder)
                                         .padding(1.5.dp)
                                         .background(
-                                            if (showRecipeBook) McColors.GreenBase else McColors.StoneBtnBase
+                                            if (showRecipeBook) McColors.GreenBase else McColors.DarkBtnBase
                                         )
                                         .clickable { showRecipeBook = !showRecipeBook }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        .padding(horizontal = 9.dp, vertical = 5.dp)
                                         .testTag("toggle_recipe_book_button"),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -790,7 +791,7 @@ fun CraftingTableDialog(
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Black,
                                         fontFamily = FontFamily.Monospace,
-                                        color = if (showRecipeBook) Color.White else McColors.TextDark,
+                                        color = McColors.TextLight,
                                         maxLines = 1
                                     )
                                 }
@@ -873,8 +874,8 @@ fun CraftingTableDialog(
                                                 stack = resultStack,
                                                 slotSize = slotSize + 6.dp,
                                                 isSelected = matchedRecipe != null,
-                                                highlightColor = Color(0xFF55FF55),
-                                                backgroundTint = if (!resultStack.isEmpty) Color(0xFF6B8A68) else McColors.SlotBg,
+                                                highlightColor = McColors.EmeraldGlow,
+                                                backgroundTint = if (!resultStack.isEmpty) Color(0xFF23421D) else McColors.SlotBg,
                                                 onClick = { handleCraftResultClick() },
                                                 modifier = Modifier.testTag("craft_result_slot")
                                             )
@@ -884,17 +885,17 @@ fun CraftingTableDialog(
                                                         .minimumInteractiveComponentSize()
                                                         .background(McColors.OuterBorder)
                                                         .padding(1.dp)
-                                                        .background(McColors.StoneBtnBase)
+                                                        .background(McColors.DarkBtnBase)
                                                         .clickable { returnGridToInventory() }
-                                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                                        .padding(horizontal = 8.dp, vertical = 3.dp),
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Text(
                                                         text = "Clear",
-                                                        fontSize = 9.sp,
+                                                        fontSize = 9.5.sp,
                                                         fontWeight = FontWeight.Black,
                                                         fontFamily = FontFamily.Monospace,
-                                                        color = McColors.TextDark
+                                                        color = McColors.TextLight
                                                     )
                                                 }
                                             }
@@ -963,26 +964,23 @@ private fun RecipeBookPanel(
     modifier: Modifier = Modifier
 ) {
     MinecraftInsetBox(
-        backgroundColor = Color(0xFF707070),
-        bevelWidth = 2.dp,
+        backgroundColor = McColors.DarkInsetBg,
+        bevelWidth = 1.5.dp,
         modifier = modifier
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(4.dp)
+                .padding(5.dp)
         ) {
-            MinecraftShadowText(
-                text = "Recipe Book",
-                fontSize = 10.5.sp,
-                fontFamily = FontFamily.Monospace,
-                color = Color.White,
-                maxLines = 1
+            MinecraftOreSectionTitle(
+                text = "RECIPES",
+                accentColor = McColors.EmeraldGlow
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
                 contentPadding = PaddingValues(bottom = 2.dp)
             ) {
                 items(CraftingRecipes.ALL_RECIPES) { recipe ->
@@ -990,12 +988,13 @@ private fun RecipeBookPanel(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 42.dp)
-                            .background(if (canCraft) Color(0xFF3E6B38) else McColors.SlotBg)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .background(if (canCraft) Color(0xFF23421D) else Color(0xFF1F2126))
                             .drawBehind {
                                 val bw = 1.5.dp.toPx()
-                                drawRect(color = McColors.SlotHighlight.copy(alpha = 0.7f), size = Size(size.width, bw))
-                                drawRect(color = McColors.SlotHighlight.copy(alpha = 0.7f), size = Size(bw, size.height))
+                                val topClr = if (canCraft) McColors.EmeraldGlow.copy(alpha = 0.85f) else McColors.SlotHighlight.copy(alpha = 0.55f)
+                                drawRect(color = topClr, size = Size(size.width, bw))
+                                drawRect(color = topClr, size = Size(bw, size.height))
                                 drawRect(
                                     color = McColors.SlotShadow,
                                     topLeft = Offset(0f, size.height - bw),
@@ -1009,11 +1008,11 @@ private fun RecipeBookPanel(
                             }
                             .clickable(enabled = canCraft) { onSelectRecipe(recipe) }
                             .padding(horizontal = 6.dp, vertical = 4.dp)
-                            .alpha(if (canCraft) 1f else 0.62f)
+                            .alpha(if (canCraft) 1f else 0.65f)
                             .testTag("recipe_${recipe.id}"),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IsometricBlockIcon(block = recipe.result.type, size = 22.dp)
+                        IsometricBlockIcon(block = recipe.result.type, size = 24.dp)
                         Spacer(modifier = Modifier.width(6.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -1021,7 +1020,7 @@ private fun RecipeBookPanel(
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace,
-                                color = if (canCraft) Color.White else Color(0xFF202020),
+                                color = if (canCraft) Color(0xFFEAFFE5) else McColors.TextMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1030,7 +1029,7 @@ private fun RecipeBookPanel(
                                     text = "x${recipe.result.count}",
                                     fontSize = 8.5.sp,
                                     fontFamily = FontFamily.Monospace,
-                                    color = if (canCraft) Color(0xFFDDDDDD) else Color(0xFF404040),
+                                    color = if (canCraft) Color(0xFF9DF284) else McColors.TextSubtle,
                                     maxLines = 1
                                 )
                             }
@@ -1215,8 +1214,9 @@ fun FurnaceDialog(
                 MinecraftBeveledPanel(
                     darkTheme = false,
                     borderWidth = 2.dp,
-                    bevelWidth = 2.5.dp,
-                    contentPadding = 7.dp,
+                    bevelWidth = 2.dp,
+                    contentPadding = 8.dp,
+                    accentTopBarColor = if (furnaceState.isBurning) Color(0xFFFF8C2A) else Color(0xFF6B707B),
                     modifier = Modifier
                         .width(panelWidth)
                         .heightIn(max = maxHeight)
@@ -1251,7 +1251,7 @@ fun FurnaceDialog(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Black,
                                 fontFamily = FontFamily.Monospace,
-                                color = if (furnaceState.isBurning) Color(0xFFD95300) else Color(0xFF6A6A6A)
+                                color = if (furnaceState.isBurning) Color(0xFFFF9B42) else McColors.TextSubtle
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             MinecraftCloseButton(
@@ -1331,8 +1331,8 @@ fun FurnaceDialog(
                                     stack = furnaceState.output,
                                     slotSize = slotSize + 6.dp,
                                     isSelected = !furnaceState.output.isEmpty,
-                                    highlightColor = Color(0xFF55FF55),
-                                    backgroundTint = if (!furnaceState.output.isEmpty) Color(0xFF6B8A68) else McColors.SlotBg,
+                                    highlightColor = McColors.EmeraldGlow,
+                                    backgroundTint = if (!furnaceState.output.isEmpty) Color(0xFF23421D) else McColors.SlotBg,
                                     onClick = { handleSlotClick(FurnaceSelection(FurnaceSourceType.OUTPUT)) },
                                     modifier = Modifier.testTag("furnace_output_slot")
                                 )

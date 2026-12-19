@@ -5,7 +5,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,13 +28,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -52,13 +47,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -86,12 +79,11 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * Polished Minecraft Pocket Edition / Bedrock Touch Interface (NovaCraft 1.1.5 Part 3):
- * - Sleek top HUD bar: compact non-blocking Coordinates & Sky pill + Quick Camera toggle + Pause
- * - Crisp Canvas-drawn directional vectors on D-Pad & Jump (flight-tinted when flying)
- * - Refined Obsidian-beveled Hotbar with floating held-item title banner & 48dp touch targets
- * - Interactive MCPE Hollow Reticle Circle during mining + quick tap placement/interaction
- * - Reliable single-stream gesture handlers with guaranteed `finally` reset so buttons never stick
+ * Modern Minecraft Bedrock "Ore UI" (1.21+) Touch HUD:
+ * - Crisp sharp-edged translucent charcoal coordinate & sky pill + Camera & Pause buttons
+ * - Crisp Canvas-drawn directional vectors on sharp beveled D-Pad & Jump (flight-tinted)
+ * - Iconic Modern Minecraft Hotbar with bold protruding white/emerald selection frame
+ * - Reliable single-stream gesture handlers with guaranteed `finally` reset so inputs never stick
  */
 @Composable
 fun GameControlsOverlay(
@@ -108,14 +100,12 @@ fun GameControlsOverlay(
     cameraPerspective: CameraPerspective = CameraPerspective.FIRST_PERSON,
     onCycleCameraPerspective: () -> Unit = {}
 ) {
-    // Touch circle state and position
     var touchPos by remember { mutableStateOf<Offset?>(null) }
     var isHoldingDown by remember { mutableStateOf(false) }
     var lastLookPos by remember { mutableStateOf<Offset?>(null) }
     var uiIsMining by remember { mutableStateOf(false) }
     var uiMiningProgress by remember { mutableFloatStateOf(0f) }
 
-    // Live lightweight coordinate ticker for top-left HUD pill (~10 Hz, zero GC)
     var coordX by remember { mutableIntStateOf(floor(player.posX).toInt()) }
     var coordY by remember { mutableIntStateOf(floor(player.posY).toInt()) }
     var coordZ by remember { mutableIntStateOf(floor(player.posZ).toInt()) }
@@ -141,7 +131,6 @@ fun GameControlsOverlay(
     }
     val latestSelectedBlock by rememberUpdatedState(selectedBlock)
 
-    // Floating held item label shown briefly when switching slots or equipping an item
     var heldItemLabel by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(selectedSlotIndex, selectedBlock) {
         if (selectedBlock != BlockType.AIR) {
@@ -153,7 +142,6 @@ fun GameControlsOverlay(
         }
     }
 
-    // Synchronize UI mining state and guarantee all movement/mining inputs clear on exit or dialog open
     DisposableEffect(renderer, player) {
         renderer.onMiningProgress = { mining, progress ->
             uiIsMining = mining
@@ -173,7 +161,7 @@ fun GameControlsOverlay(
             .fillMaxSize()
             .testTag("game_controls_overlay")
     ) {
-        // ---------------- 1. MCPE SCREEN TOUCH CONTROLLER (LOOK / TAP / MINE) ----------------
+        // ---------------- 1. SCREEN TOUCH CONTROLLER (LOOK / TAP / MINE) ----------------
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -288,7 +276,7 @@ fun GameControlsOverlay(
                     }
                 }
         ) {
-            // ---------------- 2. POLISHED MCPE HOLLOW BREAKING & LOOK RETICLE ----------------
+            // ---------------- 2. HOLLOW BREAKING & LOOK RETICLE ----------------
             val currentTouch = touchPos
             if (isHoldingDown && currentTouch != null) {
                 val pos = currentTouch
@@ -309,16 +297,16 @@ fun GameControlsOverlay(
                         val maxRadius = size.width / 2f - 4f
 
                         drawCircle(
-                            color = Color(0x880B0E14),
+                            color = Color(0x990A0B0D),
                             radius = maxRadius,
                             center = center,
                             style = Stroke(width = 6f)
                         )
                         drawCircle(
-                            color = Color(0xF0F4F7FC),
+                            color = Color(0xF0F6F7F9),
                             radius = maxRadius,
                             center = center,
-                            style = Stroke(width = 3.2f)
+                            style = Stroke(width = 3f)
                         )
 
                         if (uiIsMining || renderer.isMining) {
@@ -328,7 +316,7 @@ fun GameControlsOverlay(
                             if (fillRadius > 1f) {
                                 drawCircle(
                                     brush = Brush.radialGradient(
-                                        colors = listOf(Color(0xE0FFFFFF), Color(0x99DDE8FF)),
+                                        colors = listOf(Color(0xE0FFFFFF), Color(0x88DFFAE0)),
                                         center = center,
                                         radius = fillRadius
                                     ),
@@ -337,11 +325,11 @@ fun GameControlsOverlay(
                                 )
                             }
                             drawArc(
-                                color = Color(0xFF55E838),
+                                color = McColors.EmeraldGlow,
                                 startAngle = -90f,
                                 sweepAngle = 360f * fillProgress,
                                 useCenter = false,
-                                style = Stroke(width = 3.8f, cap = StrokeCap.Round)
+                                style = Stroke(width = 4f, cap = StrokeCap.Butt)
                             )
                         }
 
@@ -355,13 +343,13 @@ fun GameControlsOverlay(
             }
         }
 
-        // ---------------- 3. SAFE-AREA HUD OVERLAY ----------------
+        // ---------------- 3. SAFE-AREA ORE UI HUD OVERLAY ----------------
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .safeDrawingPadding()
         ) {
-            // Top HUD Bar: Left Coordinate/Sky Pill + Right Camera Toggle & Pause
+            // Top HUD Bar: Sharp Charcoal Coordinate Pill + Camera & Pause Buttons
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -370,26 +358,24 @@ fun GameControlsOverlay(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Non-interactive translucent HUD telemetry pill
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = Color(0x99111622),
-                    border = BorderStroke(1.dp, Color(0x44CBD5E1))
+                Box(
+                    modifier = Modifier
+                        .background(Color(0xC2141518))
+                        .border(1.dp, Color(0xFF4A4D57))
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(if (isDayHud) Color(0xFFFACC15) else Color(0xFF93C5FD))
+                                .size(7.dp)
+                                .background(if (isDayHud) McColors.GoldAccent else Color(0xFF8FB8FF))
                         )
                         Text(
-                            text = "Pos: $coordX, $coordY, $coordZ",
-                            color = Color(0xFFF1F5F9),
+                            text = "Position: $coordX, $coordY, $coordZ",
+                            color = McColors.TextLight,
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold
@@ -397,21 +383,21 @@ fun GameControlsOverlay(
                         if (isFlyingHud) {
                             Text(
                                 text = "FLY",
-                                color = Color(0xFF38BDF8),
-                                fontSize = 10.sp,
+                                color = Color(0xFFB5F7F0),
+                                fontSize = 9.5.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Black,
                                 modifier = Modifier
-                                    .background(Color(0x440EA5E9), RoundedCornerShape(4.dp))
+                                    .background(Color(0xAA16524C))
+                                    .border(1.dp, McColors.DiamondAccent)
                                     .padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
                     }
                 }
 
-                // Right Top Controls: Quick Perspective Switcher + Pause Button
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     HudTopIconButton(
@@ -424,13 +410,13 @@ fun GameControlsOverlay(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Videocam,
                                 contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
+                                tint = McColors.TextLight,
+                                modifier = Modifier.size(16.dp)
                             )
                             Text(
                                 text = when (cameraPerspective) {
@@ -438,8 +424,8 @@ fun GameControlsOverlay(
                                     CameraPerspective.THIRD_PERSON_BACK -> "3B"
                                     CameraPerspective.THIRD_PERSON_FRONT -> "3F"
                                 },
-                                color = Color(0xFFE2E8F0),
-                                fontSize = 9.sp,
+                                color = McColors.TextLight,
+                                fontSize = 9.5.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Black
                             )
@@ -453,7 +439,7 @@ fun GameControlsOverlay(
                 }
             }
 
-            // ---------------- 4. BEDROCK SQUARE CROSS D-PAD ----------------
+            // ---------------- 4. SHARP ORE UI CROSS D-PAD ----------------
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -467,7 +453,7 @@ fun GameControlsOverlay(
                 )
             }
 
-            // ---------------- 5. REDESIGNED BEDROCK JUMP BUTTON ----------------
+            // ---------------- 5. SHARP ORE UI JUMP / FLIGHT BUTTON ----------------
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -487,11 +473,11 @@ fun GameControlsOverlay(
                 )
             }
 
-            // ---------------- 5.5 PICKUP TOAST & FLOATING ITEM NAME ABOVE HOTBAR ----------------
+            // ---------------- 5.5 PICKUP TOAST & HELD ITEM LABEL ----------------
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 66.dp),
+                    .padding(bottom = 68.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -500,18 +486,18 @@ fun GameControlsOverlay(
                     enter = fadeIn() + scaleIn(initialScale = 0.92f),
                     exit = fadeOut() + scaleOut(targetScale = 0.92f)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color(0xCC111827),
-                        border = BorderStroke(1.dp, Color(0xFF4ADE80))
+                    Box(
+                        modifier = Modifier
+                            .background(Color(0xD9161A16))
+                            .border(1.5.dp, McColors.EmeraldGlow)
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
                     ) {
                         Text(
                             text = pickupToast ?: "",
-                            color = Color(0xFFF0FDF4),
-                            fontSize = 12.sp,
+                            color = Color(0xFFDCFCE7),
+                            fontSize = 11.5.sp,
                             fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
@@ -521,24 +507,24 @@ fun GameControlsOverlay(
                     enter = fadeIn(),
                     exit = fadeOut()
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = Color(0x9E0F141F),
-                        border = BorderStroke(1.dp, Color(0x44FFFFFF))
+                    Box(
+                        modifier = Modifier
+                            .background(Color(0xB8141518))
+                            .border(1.dp, Color(0xFF4A4D57))
+                            .padding(horizontal = 10.dp, vertical = 3.dp)
                     ) {
-                        Text(
+                        MinecraftShadowText(
                             text = heldItemLabel ?: "",
-                            color = Color(0xFFF8FAFC),
-                            fontSize = 12.sp,
+                            color = McColors.TextLight,
+                            fontSize = 11.5.sp,
                             fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
             }
 
-            // ---------------- 6. POLISHED BOTTOM HOTBAR ----------------
+            // ---------------- 6. MODERN ORE UI HOTBAR ----------------
             HotbarRow(
                 slots = hotbarSlots,
                 selectedIndex = selectedSlotIndex,
@@ -561,9 +547,9 @@ private fun HudTopIconButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val outerShadow = if (isPressed) Color(0xFF475569) else Color(0xFF0F172A)
-    val highlight = if (isPressed) Color(0xFF1E293B) else Color(0xFF64748B)
-    val face = if (isPressed) Color(0xFF1E293B) else Color(0xCC283244)
+    val outerBorder = if (isPressed) McColors.EmeraldGlow else McColors.OuterBorder
+    val highlight = if (isPressed) Color(0xFF282A30) else Color(0xFF565A64)
+    val face = if (isPressed) Color(0xDD1C1E22) else Color(0xC926282E)
 
     Box(
         modifier = modifier
@@ -583,13 +569,12 @@ private fun HudTopIconButton(
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(outerShadow)
+                .size(width = 44.dp, height = 38.dp)
+                .background(outerBorder)
                 .padding(1.5.dp)
-                .background(highlight, RoundedCornerShape(5.dp))
+                .background(highlight)
                 .padding(1.5.dp)
-                .background(face, RoundedCornerShape(4.dp)),
+                .background(face),
             contentAlignment = Alignment.Center
         ) {
             content()
@@ -597,10 +582,6 @@ private fun HudTopIconButton(
     }
 }
 
-/**
- * Polished Bedrock Jump / Flight button:
- * Crisp vector chevron drawn on Canvas + guaranteed `finally` reset so input never sticks.
- */
 @Composable
 private fun BedrockJumpButton(
     isFlying: Boolean,
@@ -611,27 +592,26 @@ private fun BedrockJumpButton(
     var isPressed by remember { mutableStateOf(false) }
     val latestOnPress by rememberUpdatedState(onPressChanged)
 
-    val outerShadow = when {
-        isPressed -> Color(0xFF475569)
-        isFlying -> Color(0xFF0369A1)
-        else -> Color(0xFF111622)
+    val outerBorder = when {
+        isPressed -> Color(0xFFF6F7F9)
+        isFlying -> McColors.DiamondAccent
+        else -> McColors.OuterBorder
     }
     val innerHighlight = when {
-        isPressed -> Color(0xFF1E293B)
-        isFlying -> Color(0xFF38BDF8)
-        else -> Color(0xFF7B8599)
+        isPressed -> Color(0xFF24262B)
+        isFlying -> Color(0xFF7FF0E4)
+        else -> Color(0xFF6A6E78)
     }
     val faceBg = when {
-        isPressed -> Color(0xCC2B3445)
-        isFlying -> Color(0xCC0C4A6E)
-        else -> Color(0xBA2A3342)
+        isPressed -> Color(0xD91E2025)
+        isFlying -> Color(0xCC12403C)
+        else -> Color(0xBA24262C)
     }
 
     Box(
         modifier = modifier
             .size(62.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(outerShadow)
+            .background(outerBorder)
             .semantics {
                 onClick(label = "Jump") {
                     onAccessibilityClick()
@@ -658,10 +638,10 @@ private fun BedrockJumpButton(
                     }
                 }
             }
-            .padding(top = 1.5.dp, start = 1.5.dp, end = 2.5.dp, bottom = 2.5.dp)
-            .background(innerHighlight, RoundedCornerShape(8.dp))
+            .padding(2.dp)
+            .background(innerHighlight)
             .padding(1.5.dp)
-            .background(faceBg, RoundedCornerShape(7.dp)),
+            .background(faceBg),
         contentAlignment = Alignment.Center
     ) {
         Canvas(
@@ -680,14 +660,11 @@ private fun BedrockJumpButton(
                 lineTo(w * 0.12f, h * 0.68f)
                 close()
             }
-            drawPath(path, color = if (isFlying) Color(0xFFBAE6FD) else Color.White)
+            drawPath(path, color = if (isFlying) Color(0xFFC2FBF5) else McColors.TextLight)
         }
     }
 }
 
-/**
- * Polished Bedrock Pause button with guaranteed 48dp touch target.
- */
 @Composable
 private fun BedrockPauseButton(
     onClick: () -> Unit,
@@ -701,18 +678,16 @@ private fun BedrockPauseButton(
         contentDescription = "Pause Game",
         modifier = modifier
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(3.5.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Box(
                 modifier = Modifier
-                    .size(width = 4.dp, height = 15.dp)
-                    .clip(RoundedCornerShape(1.dp))
-                    .background(Color.White)
+                    .size(width = 4.dp, height = 14.dp)
+                    .background(McColors.TextLight)
             )
             Box(
                 modifier = Modifier
-                    .size(width = 4.dp, height = 15.dp)
-                    .clip(RoundedCornerShape(1.dp))
-                    .background(Color.White)
+                    .size(width = 4.dp, height = 14.dp)
+                    .background(McColors.TextLight)
             )
         }
     }
@@ -722,10 +697,6 @@ private enum class DPadVisualArrow {
     UP, LEFT, CENTER, RIGHT, DOWN
 }
 
-/**
- * Polished Bedrock Cross D-Pad:
- * Canvas-drawn sharp vectors + guaranteed `finally` reset so movement never sticks.
- */
 @Composable
 private fun BedrockCrossDPad(
     onMove: (forward: Float, right: Float) -> Unit
@@ -854,20 +825,19 @@ private fun BedrockDPadSquare(
     size: Dp,
     isPressed: Boolean
 ) {
-    val highlightColor = if (isPressed) Color(0xFF334155) else Color(0xFF7B8599)
-    val shadowColor = if (isPressed) Color(0xFF94A3B8) else Color(0xFF0F141F)
-    val baseColor = if (isPressed) Color(0xCC3B475C) else Color(0xAD222938)
-    val glyphColor = if (isPressed) Color(0xFFFDE68A) else Color(0xFFF1F5F9)
+    val outerBorder = if (isPressed) McColors.EmeraldGlow else McColors.OuterBorder
+    val highlightColor = if (isPressed) Color(0xFF3E6E32) else Color(0xFF5D616B)
+    val baseColor = if (isPressed) Color(0xD42A3A26) else Color(0xAD202227)
+    val glyphColor = if (isPressed) Color(0xFFDCFFE0) else McColors.TextLight
 
     Box(
         modifier = Modifier
             .size(size)
-            .clip(RoundedCornerShape(6.dp))
-            .background(shadowColor)
-            .padding(top = 1.dp, start = 1.dp, end = 2.dp, bottom = 2.dp)
-            .background(highlightColor, RoundedCornerShape(5.dp))
+            .background(outerBorder)
             .padding(1.5.dp)
-            .background(baseColor, RoundedCornerShape(4.dp)),
+            .background(highlightColor)
+            .padding(1.5.dp)
+            .background(baseColor),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.size(20.dp)) {
@@ -875,7 +845,11 @@ private fun BedrockDPadSquare(
             val h = this.size.height
             when (arrow) {
                 DPadVisualArrow.CENTER -> {
-                    drawCircle(color = glyphColor.copy(alpha = 0.72f), radius = w * 0.16f)
+                    drawRect(
+                        color = glyphColor.copy(alpha = 0.65f),
+                        topLeft = Offset(w * 0.36f, h * 0.36f),
+                        size = androidx.compose.ui.geometry.Size(w * 0.28f, h * 0.28f)
+                    )
                 }
                 DPadVisualArrow.UP -> {
                     val p = Path().apply {
@@ -919,8 +893,8 @@ private fun BedrockDPadSquare(
 }
 
 /**
- * Polished Obsidian-Framed Mobile Hotbar:
- * Uses responsive sizing + guaranteed >= 48dp height touch target & clean gold/white selection highlight.
+ * Iconic Modern Minecraft Bedrock Ore UI Hotbar:
+ * Sharp obsidian bar frame with bold white/emerald selected slot highlight & >= 48dp touch height.
  */
 @Composable
 private fun HotbarRow(
@@ -935,33 +909,34 @@ private fun HotbarRow(
         contentAlignment = Alignment.Center
     ) {
         val slotWidth = if (maxWidth < 500.dp) 36.dp else 44.dp
-        val iconSize = if (maxWidth < 500.dp) 22.dp else 27.dp
+        val iconSize = if (maxWidth < 500.dp) 22.dp else 28.dp
 
-        Surface(
-            modifier = Modifier.testTag("hotbar_container"),
-            shape = RoundedCornerShape(8.dp),
-            color = Color(0xD6121722),
-            border = BorderStroke(2.dp, Color(0xFF334155))
+        Box(
+            modifier = Modifier
+                .testTag("hotbar_container")
+                .background(McColors.OuterBorder)
+                .padding(2.dp)
+                .background(Color(0xD91A1B1F))
+                .border(1.dp, Color(0xFF474A54))
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.padding(horizontal = 3.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 slots.forEachIndexed { index, stack ->
                     val isSelected = index == selectedIndex
-                    val outerColor = if (isSelected) Color(0xFFFDF4B8) else Color(0xFF283244)
-                    val innerColor = if (isSelected) Color(0xFF39465E) else Color(0xFF1A2130)
+                    val outerFrame = if (isSelected) Color(0xFFF8F9FC) else Color(0xFF33363E)
+                    val innerBg = if (isSelected) Color(0xFF333740) else Color(0xFF1B1C20)
 
                     Box(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .width(slotWidth)
                             .height(48.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(outerColor)
-                            .padding(if (isSelected) 2.2.dp else 1.5.dp)
-                            .background(innerColor, RoundedCornerShape(3.5.dp))
+                            .background(outerFrame)
+                            .padding(if (isSelected) 2.5.dp else 1.5.dp)
+                            .background(innerBg)
                             .clickable {
                                 GameSoundEngine.play(GameSound.UI_CLICK)
                                 onSelectSlot(index)
@@ -969,6 +944,15 @@ private fun HotbarRow(
                             .testTag("hotbar_slot_$index"),
                         contentAlignment = Alignment.Center
                     ) {
+                        if (isSelected) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .height(2.dp)
+                                    .background(McColors.EmeraldGlow)
+                            )
+                        }
                         if (!stack.isEmpty) {
                             IsometricBlockIcon(block = stack.type, size = iconSize)
                             if (stack.count > 1) {
@@ -980,15 +964,15 @@ private fun HotbarRow(
                                     color = Color.White,
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
-                                        .background(Color(0xA6090D14), RoundedCornerShape(topStart = 3.dp))
+                                        .background(Color(0xCC0D0E10))
                                         .padding(horizontal = 3.dp, vertical = 0.5.dp)
                                 )
                             }
                             if (stack.type.maxDurability > 0 && stack.durability < stack.type.maxDurability) {
                                 val frac = stack.durabilityFraction
                                 val barColor = when {
-                                    frac > 0.55f -> Color(0xFF4ADE80)
-                                    frac > 0.25f -> Color(0xFFFACC15)
+                                    frac > 0.55f -> McColors.EmeraldGlow
+                                    frac > 0.25f -> McColors.GoldAccent
                                     else -> Color(0xFFEF4444)
                                 }
                                 Box(
@@ -997,8 +981,7 @@ private fun HotbarRow(
                                         .fillMaxWidth()
                                         .padding(horizontal = 4.dp, vertical = 2.5.dp)
                                         .height(3.dp)
-                                        .clip(RoundedCornerShape(1.5.dp))
-                                        .background(Color(0xCC090D14))
+                                        .background(Color(0xEE090A0D))
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -1011,23 +994,24 @@ private fun HotbarRow(
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .size(4.dp)
-                                    .background(Color(0xFF3A465C), RoundedCornerShape(2.dp))
+                                    .size(3.dp)
+                                    .background(Color(0xFF343740))
                             )
                         }
                     }
                 }
 
-                // Polished Inventory drawer toggle button
+                // Sharp Modern Ore UI Inventory Drawer Button
                 Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .width(slotWidth)
                         .height(48.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(Color(0xFF475569))
+                        .background(McColors.OuterBorder)
                         .padding(1.5.dp)
-                        .background(Color(0xFF2D3748), RoundedCornerShape(3.5.dp))
+                        .background(Color(0xFF565A64))
+                        .padding(1.5.dp)
+                        .background(Color(0xFF32353C))
                         .clickable {
                             GameSoundEngine.play(GameSound.UI_CLICK)
                             onOpenInventory()
@@ -1038,7 +1022,7 @@ private fun HotbarRow(
                     Icon(
                         imageVector = Icons.Default.MoreHoriz,
                         contentDescription = "Open Inventory",
-                        tint = Color(0xFFF8FAFC),
+                        tint = McColors.TextLight,
                         modifier = Modifier.size(22.dp)
                     )
                 }
