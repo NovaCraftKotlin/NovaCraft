@@ -226,9 +226,11 @@ class MobManager {
                 if (cow.ambientSoundTimer <= 0f) {
                     cow.ambientSoundTimer = 8f + rng.nextFloat() * 14f
                     if (distSq < 22f * 22f) {
-                        val dist = sqrt(distSq)
-                        val vol = (1f - dist / 22f).coerceIn(0.15f, 1.0f)
-                        GameSoundEngine.play(GameSound.COW_SAY, volumeScale = vol)
+                        GameSoundEngine.playAt(
+                            GameSound.COW_SAY,
+                            cow.posX, cow.posY + 1.1f, cow.posZ,
+                            maxDistance = 22f
+                        )
                     }
                 }
 
@@ -238,8 +240,11 @@ class MobManager {
                         cow.stepAccum += sqrt(cSpdSq) * dt
                         if (cow.stepAccum >= 1.15f) {
                             cow.stepAccum = 0f
-                            val vol = (1f - sqrt(distSq) / 12f).coerceIn(0.12f, 0.90f)
-                            GameSoundEngine.play(GameSound.COW_STEP, volumeScale = vol)
+                            GameSoundEngine.playAt(
+                                GameSound.COW_STEP,
+                                cow.posX, cow.posY, cow.posZ,
+                                maxDistance = 12f
+                            )
                         }
                     }
                 }

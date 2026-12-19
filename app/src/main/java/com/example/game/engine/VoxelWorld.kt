@@ -76,6 +76,30 @@ class VoxelWorld(
     private var lightSkyOut: ByteArray? = null
     private var lightBlkOut: ByteArray? = null
     private var lightQueue: IntArray? = null
+    @Volatile
+    private var hasValidLightCache = false
+
+    // Incremental single-block lighting edit queues (avoids full 409k-cell recompute on every block place/break)
+    private val pendingEditLock = Any()
+    private val maxPendingEdits = 48
+    private var pendingSkyCount = 0
+    private val pendingSkyX = IntArray(maxPendingEdits)
+    private val pendingSkyY = IntArray(maxPendingEdits)
+    private val pendingSkyZ = IntArray(maxPendingEdits)
+    private var pendingBlockCount = 0
+    private val pendingBlockX = IntArray(maxPendingEdits)
+    private val pendingBlockY = IntArray(maxPendingEdits)
+    private val pendingBlockZ = IntArray(maxPendingEdits)
+
+    // Pre-allocated scratch buffers for incremental remove/refill BFS
+    private var incRemNodes: IntArray? = null
+    private var incRemVals: IntArray? = null
+    private var incAddQueue: IntArray? = null
+    private var incChangedNodes: IntArray? = null
+    private var incChangedStamp: IntArray? = null
+    private var incColStamp: IntArray? = null
+    private var incTouchedCols: IntArray? = null
+    private var incStampGen = 0
 
     val SEA_LEVEL = 20
     val WORLD_RADIUS = 2 // -2..2 in chunk coords = 5x5 = 25 chunks (80x80 blocks)
@@ -171,13 +195,63 @@ class VoxelWorld(
         blockLightingDirty = true
     }
 
+    fun markBlockLightDirtyAt(x: Int, y: Int, z: Int) {
+        if (y !in 0 until Chunk.HEIGHT) return
+        if (!hasValidLightCache || blockLightingDirty) {
+            blockLightingDirty = true
+            return
+        }
+        synchronized(pendingEditLock) {
+            if (pendingBlockCount >= maxPendingEdits) {
+                blockLightingDirty = true
+                return
+            }
+            for (i in 0 until pendingBlockCount) {
+                if (pendingBlockX[i] == x && pendingBlockY[i] == y && pendingBlockZ[i] == z) return
+            }
+            val i = pendingBlockCount++
+            pendingBlockX[i] = x
+            pendingBlockY[i] = y
+            pendingBlockZ[i] = z
+        }
+    }
+
+    private fun enqueueSkyLightEdit(x: Int, y: Int, z: Int) {
+        if (y !in 0 until Chunk.HEIGHT) return
+        if (!hasValidLightCache || skyLightingDirty) {
+            skyLightingDirty = true
+            return
+        }
+        synchronized(pendingEditLock) {
+            if (pendingSkyCount >= maxPendingEdits) {
+                skyLightingDirty = true
+                return
+            }
+            for (i in 0 until pendingSkyCount) {
+                if (pendingSkyX[i] == x && pendingSkyY[i] == y && pendingSkyZ[i] == z) return
+            }
+            val i = pendingSkyCount++
+            pendingSkyX[i] = x
+            pendingSkyY[i] = y
+            pendingSkyZ[i] = z
+        }
+    }
+
     fun markLightingDirtyAt(@Suppress("UNUSED_PARAMETER") x: Int, @Suppress("UNUSED_PARAMETER") z: Int) {
         lightingDirty = true
     }
 
     fun ensureLightingReady() {
-        if (!skyLightingDirty && !blockLightingDirty) return
-        recomputeLighting()
+        if (!hasValidLightCache || skyLightingDirty || blockLightingDirty) {
+            if (!hasValidLightCache) {
+                skyLightingDirty = true
+                blockLightingDirty = true
+            }
+            recomputeLighting()
+            return
+        }
+        if (pendingSkyCount == 0 && pendingBlockCount == 0) return
+        flushPendingLightEdits()
     }
 
     private fun opacityOfBlock(b: BlockType): Int {
@@ -219,6 +293,10 @@ class VoxelWorld(
             if (!runSky && !runBlock) return
             skyLightingDirty = false
             blockLightingDirty = false
+            synchronized(pendingEditLock) {
+                pendingSkyCount = 0
+                pendingBlockCount = 0
+            }
 
             val spanChunks = WORLD_RADIUS * 2 + 1
             val sizeXZ = spanChunks * Chunk.SIZE_X // 80
@@ -521,8 +599,440 @@ class VoxelWorld(
                     }
                 }
             }
+            hasValidLightCache = true
             @Suppress("UNUSED_VARIABLE")
             val _boundsCheck = maxW
+        }
+    }
+
+    private fun flushPendingLightEdits() {
+        val skyCount: Int
+        val skyXs: IntArray
+        val skyYs: IntArray
+        val skyZs: IntArray
+        val blkCount: Int
+        val blkXs: IntArray
+        val blkYs: IntArray
+        val blkZs: IntArray
+        synchronized(pendingEditLock) {
+            skyCount = pendingSkyCount
+            blkCount = pendingBlockCount
+            if (skyCount == 0 && blkCount == 0) return
+            skyXs = pendingSkyX.copyOf(skyCount)
+            skyYs = pendingSkyY.copyOf(skyCount)
+            skyZs = pendingSkyZ.copyOf(skyCount)
+            blkXs = pendingBlockX.copyOf(blkCount)
+            blkYs = pendingBlockY.copyOf(blkCount)
+            blkZs = pendingBlockZ.copyOf(blkCount)
+            pendingSkyCount = 0
+            pendingBlockCount = 0
+        }
+
+        synchronized(lightingLock) {
+            if (!hasValidLightCache || skyLightingDirty || blockLightingDirty) {
+                recomputeLighting()
+                return
+            }
+            val spanChunks = WORLD_RADIUS * 2 + 1
+            val sizeXZ = spanChunks * Chunk.SIZE_X // 80
+            val minW = -WORLD_RADIUS * Chunk.SIZE_X  // -32
+            val maxW = minW + sizeXZ - 1             // 47
+            val sizeY = Chunk.HEIGHT
+            val sliceStride = sizeXZ * sizeXZ
+            val totalCells = sizeXZ * sizeY * sizeXZ
+
+            val blockIds = lightBlockIds ?: run { recomputeLighting(); return }
+            val skyOut = lightSkyOut ?: run { recomputeLighting(); return }
+            val blkOut = lightBlkOut ?: run { recomputeLighting(); return }
+            if (blockIds.size != totalCells || skyOut.size != totalCells || blkOut.size != totalCells) {
+                recomputeLighting()
+                return
+            }
+
+            val qCap = 32768
+            val remNodes = incRemNodes ?: IntArray(qCap).also { incRemNodes = it }
+            val remVals = incRemVals ?: IntArray(qCap).also { incRemVals = it }
+            val addQueue = incAddQueue ?: IntArray(qCap).also { incAddQueue = it }
+            val changedNodes = incChangedNodes ?: IntArray(qCap).also { incChangedNodes = it }
+            val changedStamp = incChangedStamp ?: IntArray(totalCells).also { incChangedStamp = it }
+            val colStamp = incColStamp ?: IntArray(sliceStride).also { incColStamp = it }
+            val touchedCols = incTouchedCols ?: IntArray(2048).also { incTouchedCols = it }
+            val opTable = OPACITY_BY_ID
+
+            fun nextStamp(): Int {
+                incStampGen++
+                if (incStampGen == Int.MAX_VALUE - 1) {
+                    changedStamp.fill(0)
+                    colStamp.fill(0)
+                    incStampGen = 1
+                }
+                return incStampGen
+            }
+
+            fun idx(wx: Int, wy: Int, wz: Int): Int {
+                return (wy * sizeXZ + (wz - minW)) * sizeXZ + (wx - minW)
+            }
+
+            fun syncBlockId(wx: Int, wy: Int, wz: Int) {
+                if (wx < minW || wx > maxW || wz < minW || wz > maxW || wy !in 0 until sizeY) return
+                val id = getBlock(wx, wy, wz).id
+                blockIds[idx(wx, wy, wz)] = id
+            }
+
+            for (i in 0 until skyCount) syncBlockId(skyXs[i], skyYs[i], skyZs[i])
+            for (i in 0 until blkCount) syncBlockId(blkXs[i], blkYs[i], blkZs[i])
+
+            fun fallbackFull(sky: Boolean, blk: Boolean) {
+                if (sky) skyLightingDirty = true
+                if (blk) blockLightingDirty = true
+                recomputeLighting()
+            }
+
+            fun writeChangedLight(isSky: Boolean, changedCount: Int) {
+                val src = if (isSky) skyOut else blkOut
+                for (i in 0 until changedCount) {
+                    val c = changedNodes[i]
+                    val y = c / sliceStride
+                    val rem = c - y * sliceStride
+                    val gz = rem / sizeXZ
+                    val gx = rem - gz * sizeXZ
+                    val wx = minW + gx
+                    val wz = minW + gz
+                    val cx = wx shr 4
+                    val cz = wz shr 4
+                    val lx = wx and 15
+                    val lz = wz and 15
+                    val chunk = getChunk(cx, cz) ?: continue
+                    val ci = chunk.getIndex(lx, y, lz)
+                    val newV = src[c]
+                    val arr = if (isSky) chunk.skyLight else chunk.blockLight
+                    if (arr[ci] != newV) {
+                        arr[ci] = newV
+                        chunk.isDirty = true
+                        if (lx == 0) getChunk(cx - 1, cz)?.isDirty = true
+                        if (lx == 15) getChunk(cx + 1, cz)?.isDirty = true
+                        if (lz == 0) getChunk(cx, cz - 1)?.isDirty = true
+                        if (lz == 15) getChunk(cx, cz + 1)?.isDirty = true
+                    }
+                }
+            }
+
+            // 1. Incremental SkyLight update
+            if (skyCount > 0) {
+                val stamp = nextStamp()
+                var remHead = 0
+                var remTail = 0
+                var addHead = 0
+                var addTail = 0
+                var changedCount = 0
+                var touchedColCount = 0
+                var overflow = false
+
+                fun markChanged(cell: Int) {
+                    if (changedStamp[cell] != stamp) {
+                        if (changedCount >= qCap) { overflow = true; return }
+                        changedStamp[cell] = stamp
+                        changedNodes[changedCount++] = cell
+                    }
+                }
+
+                fun touchCol(colIdx: Int) {
+                    if (colStamp[colIdx] != stamp) {
+                        if (touchedColCount >= touchedCols.size) { overflow = true; return }
+                        colStamp[colIdx] = stamp
+                        touchedCols[touchedColCount++] = colIdx
+                    }
+                }
+
+                fun pushRem(cell: Int, oldV: Int) {
+                    if (remTail >= qCap) { overflow = true; return }
+                    remNodes[remTail] = cell
+                    remVals[remTail] = oldV
+                    remTail++
+                }
+
+                fun pushAdd(cell: Int) {
+                    if (addTail >= qCap) { overflow = true; return }
+                    addQueue[addTail++] = cell
+                }
+
+                for (i in 0 until skyCount) {
+                    val ex = skyXs[i]
+                    val ey = skyYs[i]
+                    val ez = skyZs[i]
+                    if (ex < minW || ex > maxW || ez < minW || ez > maxW) continue
+                    val gx = ex - minW
+                    val gz = ez - minW
+                    val colIdx = gz * sizeXZ + gx
+                    var colLight = 15
+                    for (y in sizeY - 1 downTo 0) {
+                        val c = y * sliceStride + colIdx
+                        val op = opTable[blockIds[c].toInt() and 0xFF]
+                        val expected = if (op >= 15) {
+                            colLight = 0
+                            0
+                        } else {
+                            if (op > 1) colLight = (colLight - (op - 1)).coerceAtLeast(0)
+                            colLight
+                        }
+                        val oldV = skyOut[c].toInt() and 0xFF
+                        if (expected < oldV) {
+                            skyOut[c] = 0
+                            markChanged(c)
+                            pushRem(c, oldV)
+                            if (expected > 0) touchCol(colIdx)
+                        } else if (expected > oldV) {
+                            skyOut[c] = expected.toByte()
+                            markChanged(c)
+                            if (expected > 1) pushAdd(c)
+                        }
+                    }
+                    // If the edit opened a transparent cell, seed its neighbors to flood in
+                    val ec = idx(ex, ey, ez)
+                    if (opTable[blockIds[ec].toInt() and 0xFF] < 15) {
+                        if (gx + 1 < sizeXZ && (skyOut[ec + 1].toInt() and 0xFF) > 1) pushAdd(ec + 1)
+                        if (gx > 0 && (skyOut[ec - 1].toInt() and 0xFF) > 1) pushAdd(ec - 1)
+                        if (gz + 1 < sizeXZ && (skyOut[ec + sizeXZ].toInt() and 0xFF) > 1) pushAdd(ec + sizeXZ)
+                        if (gz > 0 && (skyOut[ec - sizeXZ].toInt() and 0xFF) > 1) pushAdd(ec - sizeXZ)
+                        if (ey + 1 < sizeY && (skyOut[ec + sliceStride].toInt() and 0xFF) > 1) pushAdd(ec + sliceStride)
+                        if (ey > 0 && (skyOut[ec - sliceStride].toInt() and 0xFF) > 1) pushAdd(ec - sliceStride)
+                    }
+                    if (overflow) break
+                }
+
+                // Removal BFS
+                while (remHead < remTail && !overflow) {
+                    val cur = remNodes[remHead]
+                    val oldVal = remVals[remHead]
+                    remHead++
+
+                    val y = cur / sliceStride
+                    val rem = cur - y * sliceStride
+                    val gz = rem / sizeXZ
+                    val gx = rem - gz * sizeXZ
+
+                    fun visitSkyRem(nIdx: Int, nGx: Int, nGz: Int) {
+                        val nVal = skyOut[nIdx].toInt() and 0xFF
+                        if (nVal == 0) return
+                        if (nVal < oldVal) {
+                            skyOut[nIdx] = 0
+                            markChanged(nIdx)
+                            pushRem(nIdx, nVal)
+                            touchCol(nGz * sizeXZ + nGx)
+                        } else {
+                            pushAdd(nIdx)
+                        }
+                    }
+
+                    if (gx + 1 < sizeXZ) visitSkyRem(cur + 1, gx + 1, gz)
+                    if (gx > 0) visitSkyRem(cur - 1, gx - 1, gz)
+                    if (gz + 1 < sizeXZ) visitSkyRem(cur + sizeXZ, gx, gz + 1)
+                    if (gz > 0) visitSkyRem(cur - sizeXZ, gx, gz - 1)
+                    if (y + 1 < sizeY) visitSkyRem(cur + sliceStride, gx, gz)
+                    if (y > 0) visitSkyRem(cur - sliceStride, gx, gz)
+                }
+
+                // Restore direct-from-sky column values for any column touched by removal (handles leaf canopies & partial attenuation)
+                for (ti in 0 until touchedColCount) {
+                    if (overflow) break
+                    val colIdx = touchedCols[ti]
+                    var colLight = 15
+                    for (y in sizeY - 1 downTo 0) {
+                        val c = y * sliceStride + colIdx
+                        val op = opTable[blockIds[c].toInt() and 0xFF]
+                        if (op >= 15) {
+                            colLight = 0
+                        } else {
+                            if (op > 1) colLight = (colLight - (op - 1)).coerceAtLeast(0)
+                            val curV = skyOut[c].toInt() and 0xFF
+                            if (colLight > curV) {
+                                skyOut[c] = colLight.toByte()
+                                markChanged(c)
+                                if (colLight > 1) pushAdd(c)
+                            }
+                        }
+                    }
+                }
+
+                // Refill BFS
+                while (addHead < addTail && !overflow) {
+                    val cur = addQueue[addHead++]
+                    val curLight = skyOut[cur].toInt() and 0xFF
+                    if (curLight <= 1) continue
+
+                    val y = cur / sliceStride
+                    val rem = cur - y * sliceStride
+                    val gz = rem / sizeXZ
+                    val gx = rem - gz * sizeXZ
+
+                    fun visitSkyAdd(nIdx: Int) {
+                        val op = opTable[blockIds[nIdx].toInt() and 0xFF]
+                        if (op >= 15) return
+                        val target = curLight - op
+                        if (target > (skyOut[nIdx].toInt() and 0xFF)) {
+                            skyOut[nIdx] = target.toByte()
+                            markChanged(nIdx)
+                            if (target > 1) pushAdd(nIdx)
+                        }
+                    }
+
+                    if (gx + 1 < sizeXZ) visitSkyAdd(cur + 1)
+                    if (gx > 0) visitSkyAdd(cur - 1)
+                    if (gz + 1 < sizeXZ) visitSkyAdd(cur + sizeXZ)
+                    if (gz > 0) visitSkyAdd(cur - sizeXZ)
+                    if (y + 1 < sizeY) visitSkyAdd(cur + sliceStride)
+                    if (y > 0) visitSkyAdd(cur - sliceStride)
+                }
+
+                if (overflow) {
+                    fallbackFull(sky = true, blk = blkCount > 0)
+                    return
+                }
+                writeChangedLight(isSky = true, changedCount = changedCount)
+            }
+
+            // 2. Incremental BlockLight update
+            if (blkCount > 0) {
+                val stamp = nextStamp()
+                var remHead = 0
+                var remTail = 0
+                var addHead = 0
+                var addTail = 0
+                var changedCount = 0
+                var overflow = false
+
+                fun markChanged(cell: Int) {
+                    if (changedStamp[cell] != stamp) {
+                        if (changedCount >= qCap) { overflow = true; return }
+                        changedStamp[cell] = stamp
+                        changedNodes[changedCount++] = cell
+                    }
+                }
+
+                fun pushRem(cell: Int, oldV: Int) {
+                    if (remTail >= qCap) { overflow = true; return }
+                    remNodes[remTail] = cell
+                    remVals[remTail] = oldV
+                    remTail++
+                }
+
+                fun pushAdd(cell: Int) {
+                    if (addTail >= qCap) { overflow = true; return }
+                    addQueue[addTail++] = cell
+                }
+
+                for (i in 0 until blkCount) {
+                    val ex = blkXs[i]
+                    val ey = blkYs[i]
+                    val ez = blkZs[i]
+                    if (ex < minW || ex > maxW || ez < minW || ez > maxW || ey !in 0 until sizeY) continue
+                    val ec = idx(ex, ey, ez)
+                    val gx = ex - minW
+                    val gz = ez - minW
+                    val blkType = BlockType.fromId(blockIds[ec])
+                    val newEmit = getBlockEmission(ex, ey, ez, blkType)
+                    val oldVal = blkOut[ec].toInt() and 0xFF
+
+                    if (newEmit < oldVal) {
+                        blkOut[ec] = 0
+                        markChanged(ec)
+                        pushRem(ec, oldVal)
+                    }
+                    if (newEmit > 0 && newEmit > (blkOut[ec].toInt() and 0xFF)) {
+                        blkOut[ec] = newEmit.toByte()
+                        markChanged(ec)
+                        if (newEmit > 1) pushAdd(ec)
+                    }
+                    if (opTable[blockIds[ec].toInt() and 0xFF] < 15) {
+                        if (gx + 1 < sizeXZ && (blkOut[ec + 1].toInt() and 0xFF) > 1) pushAdd(ec + 1)
+                        if (gx > 0 && (blkOut[ec - 1].toInt() and 0xFF) > 1) pushAdd(ec - 1)
+                        if (gz + 1 < sizeXZ && (blkOut[ec + sizeXZ].toInt() and 0xFF) > 1) pushAdd(ec + sizeXZ)
+                        if (gz > 0 && (blkOut[ec - sizeXZ].toInt() and 0xFF) > 1) pushAdd(ec - sizeXZ)
+                        if (ey + 1 < sizeY && (blkOut[ec + sliceStride].toInt() and 0xFF) > 1) pushAdd(ec + sliceStride)
+                        if (ey > 0 && (blkOut[ec - sliceStride].toInt() and 0xFF) > 1) pushAdd(ec - sliceStride)
+                    }
+                    if (overflow) break
+                }
+
+                // Removal BFS (preserve self-emission of nearby torches/glowstone/lamps)
+                while (remHead < remTail && !overflow) {
+                    val cur = remNodes[remHead]
+                    val oldVal = remVals[remHead]
+                    remHead++
+
+                    val y = cur / sliceStride
+                    val rem = cur - y * sliceStride
+                    val gz = rem / sizeXZ
+                    val gx = rem - gz * sizeXZ
+
+                    fun visitBlkRem(nIdx: Int, nGx: Int, nGz: Int, nY: Int) {
+                        val nVal = blkOut[nIdx].toInt() and 0xFF
+                        if (nVal == 0) return
+                        if (nVal < oldVal) {
+                            val bType = BlockType.fromId(blockIds[nIdx])
+                            val selfEmit = if (mayEmitLight(bType)) {
+                                getBlockEmission(minW + nGx, nY, minW + nGz, bType)
+                            } else 0
+                            if (selfEmit >= nVal && selfEmit > 0) {
+                                pushAdd(nIdx)
+                                return
+                            }
+                            blkOut[nIdx] = 0
+                            markChanged(nIdx)
+                            pushRem(nIdx, nVal)
+                            if (selfEmit > 0) {
+                                blkOut[nIdx] = selfEmit.toByte()
+                                pushAdd(nIdx)
+                            }
+                        } else {
+                            pushAdd(nIdx)
+                        }
+                    }
+
+                    if (gx + 1 < sizeXZ) visitBlkRem(cur + 1, gx + 1, gz, y)
+                    if (gx > 0) visitBlkRem(cur - 1, gx - 1, gz, y)
+                    if (gz + 1 < sizeXZ) visitBlkRem(cur + sizeXZ, gx, gz + 1, y)
+                    if (gz > 0) visitBlkRem(cur - sizeXZ, gx, gz - 1, y)
+                    if (y + 1 < sizeY) visitBlkRem(cur + sliceStride, gx, gz, y + 1)
+                    if (y > 0) visitBlkRem(cur - sliceStride, gx, gz, y - 1)
+                }
+
+                // Refill BFS
+                while (addHead < addTail && !overflow) {
+                    val cur = addQueue[addHead++]
+                    val curLight = blkOut[cur].toInt() and 0xFF
+                    if (curLight <= 1) continue
+
+                    val y = cur / sliceStride
+                    val rem = cur - y * sliceStride
+                    val gz = rem / sizeXZ
+                    val gx = rem - gz * sizeXZ
+
+                    fun visitBlkAdd(nIdx: Int) {
+                        val op = opTable[blockIds[nIdx].toInt() and 0xFF]
+                        if (op >= 15) return
+                        val target = curLight - op
+                        if (target > (blkOut[nIdx].toInt() and 0xFF)) {
+                            blkOut[nIdx] = target.toByte()
+                            markChanged(nIdx)
+                            if (target > 1) pushAdd(nIdx)
+                        }
+                    }
+
+                    if (gx + 1 < sizeXZ) visitBlkAdd(cur + 1)
+                    if (gx > 0) visitBlkAdd(cur - 1)
+                    if (gz + 1 < sizeXZ) visitBlkAdd(cur + sizeXZ)
+                    if (gz > 0) visitBlkAdd(cur - sizeXZ)
+                    if (y + 1 < sizeY) visitBlkAdd(cur + sliceStride)
+                    if (y > 0) visitBlkAdd(cur - sliceStride)
+                }
+
+                if (overflow) {
+                    fallbackFull(sky = false, blk = true)
+                    return
+                }
+                writeChangedLight(isSky = false, changedCount = changedCount)
+            }
         }
     }
 
@@ -556,10 +1066,10 @@ class VoxelWorld(
         val oldOp = opacityOfBlock(oldBlock)
         val newOp = opacityOfBlock(type)
         if (oldOp != newOp) {
-            skyLightingDirty = true
-            blockLightingDirty = true
+            enqueueSkyLightEdit(x, y, z)
+            markBlockLightDirtyAt(x, y, z)
         } else if (mayEmitLight(oldBlock) || mayEmitLight(type)) {
-            blockLightingDirty = true
+            markBlockLightDirtyAt(x, y, z)
         }
 
         // Mark neighbor chunks dirty if modified on chunk boundaries

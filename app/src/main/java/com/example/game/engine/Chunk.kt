@@ -708,8 +708,12 @@ class Chunk(val chunkX: Int, val chunkZ: Int) {
         val sideUV = TextureAtlas.getTileSubUV(TextureAtlas.TILE_REPEATER_SIDE, 0, 12, 16, 4)
         val bottomUV = TextureAtlas.getTileUV(BlockType.STONE.topTex)
         val torchTile = if (state.isPowered) TextureAtlas.TILE_TORCH_REDSTONE_ON else TextureAtlas.TILE_TORCH_REDSTONE_OFF
-        val torchShaftUV = TextureAtlas.getTileSubUV(torchTile, 6, 4, 4, 10)
-        val torchHeadUV = TextureAtlas.getTileSubUV(torchTile, 6, 0, 4, 4)
+        val torchShaftUV = if (state.isPowered) {
+            TextureAtlas.getTileSubUV(torchTile, 7, 9, 2, 7)
+        } else {
+            TextureAtlas.getTileSubUV(torchTile, 7, 8, 2, 8)
+        }
+        val torchHeadUV = TextureAtlas.getTileSubUV(torchTile, 7, 6, 2, 2)
 
         val ySlabTop = wy + 0.125f
         val x0 = wx
@@ -972,9 +976,10 @@ class Chunk(val chunkX: Int, val chunkZ: Int) {
     ) {
         val state = world.redstoneEngine.getRedstoneTorchState(x, y, z) ?: RedstoneTorchState()
         val tile = if (state.isLit) TextureAtlas.TILE_TORCH_REDSTONE_ON else TextureAtlas.TILE_TORCH_REDSTONE_OFF
-        val sideUV = TextureAtlas.getTileSubUV(tile, 6, 1, 4, 15)
-        val topUV = TextureAtlas.getTileSubUV(tile, 6, 1, 4, 2)
-        val botUV = TextureAtlas.getTileSubUV(tile, 6, 12, 4, 4)
+        // 14w07a redstone torch pixels: lit spans y=5..15 (stick x=7..8, head y=5..8), unlit spans y=6..15
+        val sideUV = TextureAtlas.getTileSubUV(tile, 7, if (state.isLit) 5 else 6, 2, if (state.isLit) 11 else 10)
+        val topUV = TextureAtlas.getTileSubUV(tile, 7, 6, 2, 2)
+        val botUV = TextureAtlas.getTileSubUV(tile, 7, 14, 2, 2)
         val ao = if (state.isLit) 1.25f else 0.80f
         val useBlk = if (state.isLit) maxOf(blkL, 0.72f) else blkL
         buildStickOrTorch(list, wx, wy, wz, state.attachedDir, topUV, botUV, sideUV, ao, height = 0.625f, radius = 0.0625f, skyL = skyL, blkL = useBlk)
@@ -988,9 +993,10 @@ class Chunk(val chunkX: Int, val chunkZ: Int) {
         skyL: Float, blkL: Float
     ) {
         val attached = world.redstoneEngine.getTorchAttachedDir(x, y, z)
-        val sideUV = TextureAtlas.getTileSubUV(TextureAtlas.TILE_TORCH_3D, 6, 2, 4, 14)
-        val topUV = TextureAtlas.getTileSubUV(TextureAtlas.TILE_TORCH_3D, 6, 1, 4, 2)
-        val botUV = TextureAtlas.getTileSubUV(TextureAtlas.TILE_TORCH_3D, 6, 12, 4, 4)
+        // 14w07a wooden torch pixels: opaque stem & flame span exactly x=7..8, y=6..15
+        val sideUV = TextureAtlas.getTileSubUV(TextureAtlas.TILE_TORCH_3D, 7, 6, 2, 10)
+        val topUV = TextureAtlas.getTileSubUV(TextureAtlas.TILE_TORCH_3D, 7, 6, 2, 2)
+        val botUV = TextureAtlas.getTileSubUV(TextureAtlas.TILE_TORCH_3D, 7, 14, 2, 2)
         buildStickOrTorch(list, wx, wy, wz, attached, topUV, botUV, sideUV, ao = 1.25f, height = 0.625f, radius = 0.0625f, skyL = skyL, blkL = maxOf(blkL, 0.95f))
     }
 

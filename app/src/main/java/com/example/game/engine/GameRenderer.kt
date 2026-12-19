@@ -303,7 +303,11 @@ class GameRenderer(
                 hit.normalX, hit.normalY, hit.normalZ,
                 player.yaw, player.getForwardVector(), world
             )
-            GameSoundEngine.play(GameSoundEngine.placeSoundFor(block))
+            GameSoundEngine.playAt(
+                GameSoundEngine.placeSoundFor(block),
+                px + 0.5f, py + 0.5f, pz + 0.5f,
+                maxDistance = 16f
+            )
             onBlockPlaced?.invoke()
         }
     }
@@ -506,7 +510,7 @@ class GameRenderer(
                 particleSystem = particleSystem
             )
         ) {
-            GameSoundEngine.play(GameSound.COW_HURT)
+            GameSoundEngine.playAt(GameSound.COW_HURT, cow.posX, cow.posY + 0.7f, cow.posZ)
             onBlockMined?.invoke()
         }
         return true
@@ -734,7 +738,11 @@ class GameRenderer(
                         if (swingCooldown >= 0.22f) {
                             swingCooldown = 0f
                             triggerArmSwing()
-                            GameSoundEngine.play(GameSound.MINE_HIT)
+                            GameSoundEngine.playAt(
+                                GameSound.MINE_HIT,
+                                targetHit.hitX + 0.5f, targetHit.hitY + 0.5f, targetHit.hitZ + 0.5f,
+                                maxDistance = 14f
+                            )
                         }
 
                         currentMiningTime += deltaSec
@@ -788,7 +796,11 @@ class GameRenderer(
                                     targetHit.hitX + 0.5f, targetHit.hitY + 0.5f, targetHit.hitZ + 0.5f
                                 )
                             }
-                            GameSoundEngine.play(GameSoundEngine.breakSoundFor(brokenBlock))
+                            GameSoundEngine.playAt(
+                                GameSoundEngine.breakSoundFor(brokenBlock),
+                                targetHit.hitX + 0.5f, targetHit.hitY + 0.5f, targetHit.hitZ + 0.5f,
+                                maxDistance = 18f
+                            )
                             onBlockMined?.invoke()
                             stopMining()
                         }
@@ -901,6 +913,7 @@ class GameRenderer(
             lastCamY = camY
             lastCamZ = camZ
         }
+        GameSoundEngine.updateListener(camX, camY, camZ, player.yaw)
 
         val sunAngle = (timeOfDay * 2.0 * PI).toFloat()
         val sunDirX = cos(sunAngle)

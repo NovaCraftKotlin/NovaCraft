@@ -337,7 +337,7 @@ class BlockContainerManager {
                             output = nextOutput,
                             cookProgressSec = 0f
                         )
-                        GameSoundEngine.play(GameSound.SMELT_DONE)
+                        GameSoundEngine.playAt(GameSound.SMELT_DONE, fx + 0.5f, fy + 0.5f, fz + 0.5f, maxDistance = 16f)
                     } else {
                         state = state.copy(cookProgressSec = nextCook)
                     }
@@ -378,6 +378,9 @@ class BlockContainerManager {
         crackleTimer = 1.05f
 
         var bestDistSq = 100f
+        var bestX = 0f
+        var bestY = 0f
+        var bestZ = 0f
         var found = false
         for ((key, state) in furnaces) {
             if (!state.isBurning) continue
@@ -390,13 +393,14 @@ class BlockContainerManager {
             val dSq = dx * dx + dy * dy + dz * dz
             if (dSq < bestDistSq) {
                 bestDistSq = dSq
+                bestX = fx
+                bestY = fy
+                bestZ = fz
                 found = true
             }
         }
         if (found) {
-            val dist = kotlin.math.sqrt(bestDistSq)
-            val vol = (1f - dist / 10f).coerceIn(0.18f, 1.0f)
-            GameSoundEngine.play(GameSound.FURNACE_CRACKLE, volumeScale = vol)
+            GameSoundEngine.playAt(GameSound.FURNACE_CRACKLE, bestX, bestY, bestZ, maxDistance = 10f)
         }
     }
 

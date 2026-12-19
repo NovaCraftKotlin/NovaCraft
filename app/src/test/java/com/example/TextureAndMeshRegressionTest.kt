@@ -585,4 +585,172 @@ class TextureAndMeshRegressionTest {
         assertTrue(com.example.game.engine.GameRenderer.isRealTimeNight(0.875f)) // 03:00 AM
         assertTrue(com.example.game.engine.GameRenderer.isRealTimeNight(0.55f)) // Evening night
     }
+
+    @Test
+    fun atlas117_door_crafting_furnace_cracks_and_torchCrops_areCorrect() {
+        // Door top has transparent window cutouts; door bottom is fully opaque planks
+        val doorTop = TextureAtlas.getTilePixels(TextureAtlas.TILE_DOOR_TOP)
+        val doorBot = TextureAtlas.getTilePixels(TextureAtlas.TILE_DOOR_BOTTOM)
+        assertTrue("Door top must have transparent window cutouts", doorTop.any { (it ushr 24) == 0 })
+        assertTrue("Door top must have opaque wood frame", doorTop.any { (it ushr 24) == 255 })
+        assertTrue("Door bottom must be fully opaque", doorBot.all { (it ushr 24) == 255 })
+
+        // Crafting table top (45), side (46), front (47) are opaque and distinct multi-tone tiles
+        val craftTop = TextureAtlas.getTilePixels(BlockType.CRAFTING_TABLE.topTex)
+        val craftSide = TextureAtlas.getTilePixels(BlockType.CRAFTING_TABLE.sideTex)
+        val craftFront = TextureAtlas.getTilePixels(BlockType.CRAFTING_TABLE.frontTex)
+        assertTrue(craftTop.all { (it ushr 24) == 255 } && craftTop.toSet().size > 4)
+        assertTrue(craftSide.all { (it ushr 24) == 255 } && craftSide.toSet().size > 4)
+        assertTrue(craftFront.all { (it ushr 24) == 255 } && craftFront.toSet().size > 4)
+        assertFalse(craftSide.contentEquals(craftFront))
+
+        // Furnace top (48), side (49), front (50) are opaque and distinct
+        val furnTop = TextureAtlas.getTilePixels(BlockType.FURNACE.topTex)
+        val furnSide = TextureAtlas.getTilePixels(BlockType.FURNACE.sideTex)
+        val furnFront = TextureAtlas.getTilePixels(BlockType.FURNACE.frontTex)
+        assertTrue(furnTop.all { (it ushr 24) == 255 })
+        assertTrue(furnSide.all { (it ushr 24) == 255 })
+        assertTrue(furnFront.all { (it ushr 24) == 255 })
+        assertFalse(furnFront.contentEquals(furnSide))
+        assertFalse(furnFront.contentEquals(furnTop))
+
+        // Crack stages 20..29 grow monotonically in visible pixel count (semi-transparent overlay)
+        var prevVisible = -1
+        for (stage in 0..9) {
+            val crack = TextureAtlas.getTilePixels(TextureAtlas.TILE_CRACK_START + stage)
+            val visible = crack.count { (it ushr 24) > 0 }
+            assertTrue("Crack stage $stage visible count ($visible) must exceed previous ($prevVisible)", visible > prevVisible)
+            prevVisible = visible
+        }
+
+        // Torch & redstone torch (7, 6, 2, 2) head sub-crops are 100% opaque
+        for (tile in listOf(
+            TextureAtlas.TILE_TORCH_REDSTONE_ON,
+            TextureAtlas.TILE_TORCH_REDSTONE_OFF,
+            TextureAtlas.TILE_TORCH_3D
+        )) {
+            val px = TextureAtlas.getTilePixels(tile)
+            for (y in 6..7) {
+                for (x in 7..8) {
+                    assertEquals("Tile $tile pixel ($x,$y) must be opaque", 255, px[y * 16 + x] ushr 24)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun incrementalLighting_matchesFullRecomputeExactly() {
+        val world = VoxelWorld(seed = 123L, worldType = "infinite")
+        world.ensureLightingReady()
+
+        val bx = 2
+        val bz = 2
+        val groundY = world.getTopSolidBlockY(bx, bz)
+
+        // Build an opaque shelter roof, add glass & leaves, place/remove torches & glowstone
+        for (dx in -2..2) {
+            for (dz in -2..2) {
+                world.setBlock(bx + dx, groundY + 4, bz + dz, BlockType.STONE)
+            }
+        }
+        world.setBlock(bx, groundY + 4, bz, BlockType.GLASS)
+        world.setBlock(bx + 1, groundY + 4, bz, BlockType.OAK_LEAVES)
+        world.setBlock(bx, groundY + 1, bz, BlockType.TORCH)
+        world.setBlock(bx - 1, groundY + 2, bz + 1, BlockType.GLOWSTONE)
+        world.ensureLightingReady()
+
+        // Remove roof & one emitter to exercise both SkyLight restore and BlockLight removal BFS
+        world.setBlock(bx, groundY + 1, bz, BlockType.AIR)
+        world.setBlock(bx - 2, groundY + 4, bz - 2, BlockType.AIR)
+        world.setBlock(bx + 1, groundY + 4, bz, BlockType.AIR)
+        world.ensureLightingReady()
+
+        val rx = (bx - 18)..(bx + 18)
+        val rz = (bz - 18)..(bz + 18)
+        val ry = maxOf(0, groundY - 4)..minOf(63, groundY + 12)
+
+        val incSky = HashMap<Triple<Int, Int, Int>, Int>()
+        val incBlock = HashMap<Triple<Int, Int, Int>, Int>()
+        for (x in rx) {
+            for (z in rz) {
+                for (y in ry) {
+                    val key = Triple(x, y, z)
+                    incSky[key] = world.getSkyLight(x, y, z)
+                    incBlock[key] = world.getBlockLight(x, y, z)
+                }
+            }
+        }
+
+        // Force a full recompute and assert exact parity on every sampled cell
+        world.skyLightingDirty = true
+        world.blockLightingDirty = true
+        world.recomputeLighting()
+
+        var skyMismatches = 0
+        var blockMismatches = 0
+        var firstMsg = ""
+        for (x in rx) {
+            for (z in rz) {
+                for (y in ry) {
+                    val key = Triple(x, y, z)
+                    val sExpected = world.getSkyLight(x, y, z)
+                    val sActual = incSky[key]!!
+                    val bExpected = world.getBlockLight(x, y, z)
+                    val bActual = incBlock[key]!!
+                    if (sActual != sExpected) {
+                        skyMismatches++
+                        if (firstMsg.isEmpty()) firstMsg = "SkyLight mismatch at ($x,$y,$z): inc=$sActual full=$sExpected"
+                    }
+                    if (bActual != bExpected) {
+                        blockMismatches++
+                        if (firstMsg.isEmpty()) firstMsg = "BlockLight mismatch at ($x,$y,$z): inc=$bActual full=$bExpected"
+                    }
+                }
+            }
+        }
+        assertEquals("Expected zero sky/block mismatches ($firstMsg)", 0, skyMismatches + blockMismatches)
+    }
+
+    @Test
+    fun spatialSoundEngine_pansAndAttenuatesAccurately() {
+        val player = Player(0f, 32f, 0f)
+        player.yaw = 37f
+        val right = player.getRightVector()
+
+        // Source directly to the player's right pans stronger to right ear
+        val mixRight = GameSoundEngine.computeSpatialMix(
+            right[0] * 6f, 32f, right[2] * 6f,
+            player.posX, player.posY, player.posZ,
+            player.yaw
+        )
+        assertTrue("Right source should pan right: ${mixRight[0]} vs ${mixRight[1]}", mixRight[1] > mixRight[0])
+
+        // Source directly to the player's left pans stronger to left ear
+        val mixLeft = GameSoundEngine.computeSpatialMix(
+            -right[0] * 6f, 32f, -right[2] * 6f,
+            player.posX, player.posY, player.posZ,
+            player.yaw
+        )
+        assertTrue("Left source should pan left: ${mixLeft[0]} vs ${mixLeft[1]}", mixLeft[0] > mixLeft[1])
+
+        // Source directly ahead stays centered
+        val forward = player.getForwardVector()
+        val mixFront = GameSoundEngine.computeSpatialMix(
+            forward[0] * 6f, 32f, forward[2] * 6f,
+            player.posX, player.posY, player.posZ,
+            player.yaw
+        )
+        assertEquals(mixFront[0], mixFront[1], 0.01f)
+
+        // Source at listener is full centered volume
+        val mixHere = GameSoundEngine.computeSpatialMix(0f, 32f, 0f, 0f, 32f, 0f, player.yaw)
+        assertEquals(1f, mixHere[0], 0.001f)
+        assertEquals(1f, mixHere[1], 0.001f)
+
+        // Source beyond maxDistance is silent
+        val mixFar = GameSoundEngine.computeSpatialMix(30f, 32f, 0f, 0f, 32f, 0f, player.yaw, maxDistance = 24f)
+        assertEquals(0f, mixFar[0], 0.001f)
+        assertEquals(0f, mixFar[1], 0.001f)
+    }
 }
+

@@ -1,4 +1,4 @@
-# NovaCraft (v1.1.6)
+# NovaCraft (v1.1.7)
 
 A sandbox voxel game engine built in **Kotlin**, **Jetpack Compose**, and **OpenGL ES 3.0 / 2.0** for Android, crafted by **Astara Studios**.
 

@@ -56,9 +56,9 @@ object HeldItemMeshBuilder {
             BlockType.TORCH, BlockType.REDSTONE_TORCH -> {
                 val isRedstone = block == BlockType.REDSTONE_TORCH
                 val tile = if (isRedstone) TextureAtlas.TILE_TORCH_REDSTONE_ON else TextureAtlas.TILE_TORCH_3D
-                val shaftSideUV = TextureAtlas.getTileSubUV(tile, 6, 4, 4, 12)
-                val shaftCapUV = TextureAtlas.getTileSubUV(tile, 6, 12, 4, 4)
-                val headUV = TextureAtlas.getTileSubUV(tile, 6, 0, 4, 4)
+                val shaftSideUV = TextureAtlas.getTileSubUV(tile, 7, 8, 2, 8)
+                val shaftCapUV = TextureAtlas.getTileSubUV(tile, 7, 14, 2, 2)
+                val headUV = TextureAtlas.getTileSubUV(tile, 7, 6, 2, 2)
                 // Shaft
                 addScaledBox(
                     list, scale,
@@ -234,8 +234,8 @@ object HeldItemMeshBuilder {
                 val repTopUV = TextureAtlas.getTileUV(TextureAtlas.TILE_REPEATER_TOP_ON)
                 val repSideUV = TextureAtlas.getTileSubUV(TextureAtlas.TILE_REPEATER_SIDE, 0, 12, 16, 4)
                 val repBotUV = TextureAtlas.getTileUV(BlockType.STONE.topTex)
-                val torchShaftUV = TextureAtlas.getTileSubUV(TextureAtlas.TILE_TORCH_REDSTONE_ON, 6, 4, 4, 10)
-                val torchHeadUV = TextureAtlas.getTileSubUV(TextureAtlas.TILE_TORCH_REDSTONE_ON, 6, 0, 4, 4)
+                val torchShaftUV = TextureAtlas.getTileSubUV(TextureAtlas.TILE_TORCH_REDSTONE_ON, 7, 9, 2, 7)
+                val torchHeadUV = TextureAtlas.getTileSubUV(TextureAtlas.TILE_TORCH_REDSTONE_ON, 7, 6, 2, 2)
                 // 3D Stone Repeater Slab
                 addScaledBox(
                     list, scale,

@@ -375,6 +375,7 @@ class RedstoneEngine {
         val key = pack(x, y, z)
         val attached = BlockFacing.fromOffset(-normalX, -normalY, -normalZ) ?: BlockFacing.DOWN
         val facingToward = BlockFacing.horizontalFromYaw(playerYaw).opposite
+        val needsEval = isRedstoneOrMechanismBlock(block)
 
         synchronized(lock) {
             when (block) {
@@ -425,10 +426,14 @@ class RedstoneEngine {
                 }
                 else -> Unit
             }
-            needsEvaluate = true
+            if (needsEval) {
+                needsEvaluate = true
+            }
         }
         markChunkDirtyAt(world, x, z)
-        evaluateNetwork(world)
+        if (needsEval) {
+            evaluateNetwork(world)
+        }
     }
 
     fun onBlockChanged(x: Int, y: Int, z: Int, oldBlock: BlockType, newBlock: BlockType, world: VoxelWorld) {
@@ -497,9 +502,55 @@ class RedstoneEngine {
                     popUnsupportedNeighbors(x, y, z, world)
                 }
             }
-            needsEvaluate = true
+            if (oldBlock != newBlock) {
+                needsEvaluate = true
+            }
         }
-        evaluateNetwork(world)
+        if (shouldEvaluateForEdit(oldBlock, newBlock)) {
+            evaluateNetwork(world)
+        }
+    }
+
+    private fun shouldEvaluateForEdit(oldBlock: BlockType, newBlock: BlockType): Boolean {
+        if (isRedstoneOrMechanismBlock(oldBlock) || isRedstoneOrMechanismBlock(newBlock)) return true
+        return synchronized(lock) {
+            redstonePower.isNotEmpty() ||
+                repeaters.isNotEmpty() ||
+                redstoneTorches.isNotEmpty() ||
+                levers.isNotEmpty() ||
+                buttons.isNotEmpty() ||
+                pressurePlates.isNotEmpty() ||
+                redstoneBlocks.isNotEmpty() ||
+                pistons.isNotEmpty() ||
+                doors.isNotEmpty() ||
+                trapdoors.isNotEmpty() ||
+                fenceGates.isNotEmpty() ||
+                tntBlocks.isNotEmpty()
+        }
+    }
+
+    private fun isRedstoneOrMechanismBlock(b: BlockType): Boolean {
+        return when (b) {
+            BlockType.REDSTONE,
+            BlockType.REPEATER,
+            BlockType.REDSTONE_TORCH,
+            BlockType.REDSTONE_BLOCK,
+            BlockType.REDSTONE_LAMP,
+            BlockType.REDSTONE_LAMP_ON,
+            BlockType.LEVER,
+            BlockType.STONE_BUTTON,
+            BlockType.PRESSURE_PLATE,
+            BlockType.PISTON,
+            BlockType.STICKY_PISTON,
+            BlockType.PISTON_HEAD,
+            BlockType.STICKY_PISTON_HEAD,
+            BlockType.OAK_DOOR,
+            BlockType.OAK_DOOR_TOP,
+            BlockType.OAK_TRAPDOOR,
+            BlockType.OAK_FENCE_GATE,
+            BlockType.TNT -> true
+            else -> false
+        }
     }
 
     private fun popUnsupportedNeighbors(sx: Int, sy: Int, sz: Int, world: VoxelWorld) {
@@ -562,7 +613,7 @@ class RedstoneEngine {
         val block = world.getBlock(x, y, z)
         val key = pack(x, y, z)
         if (heldBlock == BlockType.FLINT_AND_STEEL && block == BlockType.TNT) {
-            GameSoundEngine.play(GameSound.FLINT_SPARK)
+            GameSoundEngine.playAt(GameSound.FLINT_SPARK, x + 0.5f, y + 0.5f, z + 0.5f, maxDistance = 16f)
             igniteTnt(x, y, z, world, shortFuse = false)
             return true
         }
@@ -573,7 +624,7 @@ class RedstoneEngine {
                     levers[key] = cur.copy(isOn = !cur.isOn)
                     needsEvaluate = true
                 }
-                GameSoundEngine.play(GameSound.CLICK_LEVER)
+                GameSoundEngine.playAt(GameSound.CLICK_LEVER, x + 0.5f, y + 0.5f, z + 0.5f, maxDistance = 16f)
                 markChunkDirtyAt(world, x, z)
                 evaluateNetwork(world)
                 true
@@ -584,7 +635,7 @@ class RedstoneEngine {
                     buttons[key] = cur.copy(isPressed = true, timerSec = 1.0f)
                     needsEvaluate = true
                 }
-                GameSoundEngine.play(GameSound.CLICK_BUTTON)
+                GameSoundEngine.playAt(GameSound.CLICK_BUTTON, x + 0.5f, y + 0.5f, z + 0.5f, maxDistance = 16f)
                 markChunkDirtyAt(world, x, z)
                 evaluateNetwork(world)
                 true
@@ -595,7 +646,7 @@ class RedstoneEngine {
                     val nextDelay = if (cur.delayTicks >= 4) 1 else cur.delayTicks + 1
                     repeaters[key] = cur.copy(delayTicks = nextDelay)
                 }
-                GameSoundEngine.play(GameSound.CLICK_LEVER, pitchJitter = 0.04f)
+                GameSoundEngine.playAt(GameSound.CLICK_LEVER, x + 0.5f, y + 0.5f, z + 0.5f, maxDistance = 14f, pitchJitter = 0.04f)
                 markChunkDirtyAt(world, x, z)
                 true
             }
@@ -606,7 +657,7 @@ class RedstoneEngine {
                     nextOpen = !cur.isOpen
                     doors[key] = cur.copy(isOpen = nextOpen)
                 }
-                GameSoundEngine.play(if (nextOpen) GameSound.DOOR_OPEN else GameSound.DOOR_CLOSE)
+                GameSoundEngine.playAt(if (nextOpen) GameSound.DOOR_OPEN else GameSound.DOOR_CLOSE, x + 0.5f, y + 1.0f, z + 0.5f, maxDistance = 18f)
                 markChunkDirtyAt(world, x, z)
                 true
             }
@@ -618,7 +669,7 @@ class RedstoneEngine {
                     nextOpen = !cur.isOpen
                     doors[baseKey] = cur.copy(isOpen = nextOpen)
                 }
-                GameSoundEngine.play(if (nextOpen) GameSound.DOOR_OPEN else GameSound.DOOR_CLOSE)
+                GameSoundEngine.playAt(if (nextOpen) GameSound.DOOR_OPEN else GameSound.DOOR_CLOSE, x + 0.5f, y + 0.0f, z + 0.5f, maxDistance = 18f)
                 markChunkDirtyAt(world, x, z)
                 true
             }
@@ -629,7 +680,7 @@ class RedstoneEngine {
                     nextOpen = !cur.isOpen
                     trapdoors[key] = cur.copy(isOpen = nextOpen)
                 }
-                GameSoundEngine.play(if (nextOpen) GameSound.DOOR_OPEN else GameSound.DOOR_CLOSE)
+                GameSoundEngine.playAt(if (nextOpen) GameSound.DOOR_OPEN else GameSound.DOOR_CLOSE, x + 0.5f, y + 0.5f, z + 0.5f, maxDistance = 18f)
                 markChunkDirtyAt(world, x, z)
                 true
             }
@@ -640,7 +691,7 @@ class RedstoneEngine {
                     nextOpen = !cur.isOpen
                     fenceGates[key] = cur.copy(isOpen = nextOpen)
                 }
-                GameSoundEngine.play(if (nextOpen) GameSound.DOOR_OPEN else GameSound.DOOR_CLOSE)
+                GameSoundEngine.playAt(if (nextOpen) GameSound.DOOR_OPEN else GameSound.DOOR_CLOSE, x + 0.5f, y + 0.5f, z + 0.5f, maxDistance = 18f)
                 markChunkDirtyAt(world, x, z)
                 true
             }
@@ -708,7 +759,7 @@ class RedstoneEngine {
                     val nextTimer = state.countdownSec - dt
                     if (nextTimer <= 0f) {
                         redstoneTorches[key] = state.copy(isLit = state.pendingLit, countdownSec = 0f)
-                        markChunkDirtyAt(world, unpackX(key), unpackZ(key), lightChanged = true)
+                        markChunkDirtyAt(world, unpackX(key), unpackZ(key), lightChanged = true, y = unpackY(key))
                         stateChanged = true
                     } else {
                         redstoneTorches[key] = state.copy(countdownSec = nextTimer)
@@ -722,7 +773,7 @@ class RedstoneEngine {
                     val nextTimer = state.countdownSec - dt
                     if (nextTimer <= 0f) {
                         repeaters[key] = state.copy(isPowered = state.pendingTarget, countdownSec = 0f)
-                        markChunkDirtyAt(world, unpackX(key), unpackZ(key), lightChanged = true)
+                        markChunkDirtyAt(world, unpackX(key), unpackZ(key), lightChanged = true, y = unpackY(key))
                         stateChanged = true
                     } else {
                         repeaters[key] = state.copy(countdownSec = nextTimer)
@@ -935,7 +986,7 @@ class RedstoneEngine {
         if (world.getBlock(x, y, z) != BlockType.TNT) return
         setWorldBlockInternal(world, x, y, z, BlockType.AIR)
         if (!shortFuse) {
-            GameSoundEngine.play(GameSound.TNT_FUSE)
+            GameSoundEngine.playAt(GameSound.TNT_FUSE, x + 0.5f, y + 0.5f, z + 0.5f, maxDistance = 26f)
         }
         val angle = (Math.random() * 2.0 * Math.PI).toFloat()
         primedTnts.add(
@@ -964,7 +1015,7 @@ class RedstoneEngine {
         val radius = 3.3f
         val rInt = 3
 
-        GameSoundEngine.play(GameSound.TNT_EXPLODE)
+        GameSoundEngine.playAt(GameSound.TNT_EXPLODE, tnt.posX, tnt.posY + 0.4f, tnt.posZ, maxDistance = 42f)
         particleSystem.spawnBlockBreak(tnt.posX - 0.5f, tnt.posY, tnt.posZ - 0.5f, BlockType.TNT)
 
         for (dy in -rInt..rInt) {
@@ -1231,12 +1282,12 @@ class RedstoneEngine {
                 val newPwr = newPowerMap[k] ?: 0
                 if (newPwr != oldPwr) {
                     val litChanged = (oldPwr > 0) != (newPwr > 0)
-                    markChunkDirtyAt(world, unpackX(k), unpackZ(k), lightChanged = litChanged)
+                    markChunkDirtyAt(world, unpackX(k), unpackZ(k), lightChanged = litChanged, y = unpackY(k))
                 }
             }
             for ((k, newPwr) in newPowerMap) {
                 if (newPwr > 0 && !redstonePower.containsKey(k)) {
-                    markChunkDirtyAt(world, unpackX(k), unpackZ(k), lightChanged = true)
+                    markChunkDirtyAt(world, unpackX(k), unpackZ(k), lightChanged = true, y = unpackY(k))
                 }
             }
             redstonePower.clear()
@@ -1382,7 +1433,7 @@ class RedstoneEngine {
                 val powered = isBlockExternallyPowered(dx, dy, dz) || isBlockExternallyPowered(dx, dy + 1, dz)
                 if (powered != dState.lastRedstonePowered) {
                     doors[dKey] = dState.copy(isOpen = powered, lastRedstonePowered = powered)
-                    GameSoundEngine.play(if (powered) GameSound.DOOR_OPEN else GameSound.DOOR_CLOSE)
+                    GameSoundEngine.playAt(if (powered) GameSound.DOOR_OPEN else GameSound.DOOR_CLOSE, dx + 0.5f, dy + 1.0f, dz + 0.5f, maxDistance = 18f)
                     markChunkDirtyAt(world, dx, dz)
                 }
             }
@@ -1395,7 +1446,7 @@ class RedstoneEngine {
                 val powered = isBlockExternallyPowered(tx, ty, tz)
                 if (powered != tdState.lastRedstonePowered) {
                     trapdoors[tdKey] = tdState.copy(isOpen = powered, lastRedstonePowered = powered)
-                    GameSoundEngine.play(if (powered) GameSound.DOOR_OPEN else GameSound.DOOR_CLOSE)
+                    GameSoundEngine.playAt(if (powered) GameSound.DOOR_OPEN else GameSound.DOOR_CLOSE, tx + 0.5f, ty + 0.5f, tz + 0.5f, maxDistance = 18f)
                     markChunkDirtyAt(world, tx, tz)
                 }
             }
@@ -1408,7 +1459,7 @@ class RedstoneEngine {
                 val powered = isBlockExternallyPowered(fx, fy, fz)
                 if (powered != fgState.lastRedstonePowered) {
                     fenceGates[fgKey] = fgState.copy(isOpen = powered, lastRedstonePowered = powered)
-                    GameSoundEngine.play(if (powered) GameSound.DOOR_OPEN else GameSound.DOOR_CLOSE)
+                    GameSoundEngine.playAt(if (powered) GameSound.DOOR_OPEN else GameSound.DOOR_CLOSE, fx + 0.5f, fy + 0.5f, fz + 0.5f, maxDistance = 18f)
                     markChunkDirtyAt(world, fx, fz)
                 }
             }
@@ -1428,13 +1479,13 @@ class RedstoneEngine {
                 if (powered && !pState.isExtended) {
                     if (tryExtendPiston(px, py, pz, pState.facing, isSticky, world)) {
                         pistons[pKey] = pState.copy(isExtended = true)
-                        GameSoundEngine.play(GameSound.PISTON_EXTEND)
+                        GameSoundEngine.playAt(GameSound.PISTON_EXTEND, px + 0.5f, py + 0.5f, pz + 0.5f, maxDistance = 20f)
                         markChunkDirtyAt(world, px, pz)
                     }
                 } else if (!powered && pState.isExtended) {
                     retractPiston(px, py, pz, pState.facing, isSticky, world)
                     pistons[pKey] = pState.copy(isExtended = false)
-                    GameSoundEngine.play(GameSound.PISTON_RETRACT)
+                    GameSoundEngine.playAt(GameSound.PISTON_RETRACT, px + 0.5f, py + 0.5f, pz + 0.5f, maxDistance = 20f)
                     markChunkDirtyAt(world, px, pz)
                 }
             }
@@ -1657,9 +1708,13 @@ class RedstoneEngine {
         }
     }
 
-    private fun markChunkDirtyAt(world: VoxelWorld, x: Int, z: Int, lightChanged: Boolean = false) {
+    private fun markChunkDirtyAt(world: VoxelWorld, x: Int, z: Int, lightChanged: Boolean = false, y: Int = -1) {
         if (lightChanged) {
-            world.markBlockLightingDirty()
+            if (y in 0 until Chunk.HEIGHT) {
+                world.markBlockLightDirtyAt(x, y, z)
+            } else {
+                world.markBlockLightingDirty()
+            }
         }
         val cx = floor(x / 16.0).toInt()
         val cz = floor(z / 16.0).toInt()
