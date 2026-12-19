@@ -752,5 +752,76 @@ class TextureAndMeshRegressionTest {
         assertEquals(0f, mixFar[0], 0.001f)
         assertEquals(0f, mixFar[1], 0.001f)
     }
-}
 
+    @Test
+    fun v120_inventoryDurability_canFitStack_and_containerFixes() {
+        // 1. Durability must be preserved when placing a damaged tool into an empty slot
+        val hotbar = MutableList(9) { ItemStack.EMPTY }
+        val main = MutableList(27) { ItemStack.EMPTY }
+        val damagedPick = ItemStack(BlockType.IRON_PICKAXE, 1, durability = 17)
+        assertTrue(InventoryHelper.addStack(hotbar, main, damagedPick))
+        assertEquals(17, hotbar[0].durability)
+
+        val chestSlots = MutableList(27) { ItemStack.EMPTY }
+        val rem = InventoryHelper.addToContainer(chestSlots, damagedPick)
+        assertTrue(rem.isEmpty)
+        assertEquals(17, chestSlots[0].durability)
+
+        // 2. canFitStack returns false when only part of a stack fits
+        val fullHotbar = MutableList(9) { ItemStack.of(BlockType.STONE, 64) }
+        val fullMain = MutableList(27) { ItemStack.of(BlockType.STONE, 64) }
+        fullHotbar[0] = ItemStack(BlockType.WOOD_PLANKS, 62)
+        assertFalse(InventoryHelper.canFitStack(fullHotbar, fullMain, ItemStack(BlockType.WOOD_PLANKS, 4)))
+        assertTrue(InventoryHelper.canFitStack(fullHotbar, fullMain, ItemStack(BlockType.WOOD_PLANKS, 2)))
+
+        // 3. Chest seam dirtying marks adjacent neighbor chunks on boundary X/Z
+        val world = VoxelWorld(seed = 55L, worldType = "flat")
+        world.buildDirtyChunksWithProgress { _, _ -> }
+        assertTrue(world.getAllChunks().none { it.isDirty })
+        world.containers.markChestChunkDirty(world, 0, 5)
+        assertTrue("Center chunk should be dirty", world.getChunk(0, 0)?.isDirty == true)
+        assertTrue("West neighbor chunk across seam should be dirty", world.getChunk(-1, 0)?.isDirty == true)
+
+        // 4. Orphaned furnace entries are cleaned up on tickFurnaces
+        world.containers.updateFurnaceState(3, 50, 3) {
+            it.copy(burnTimeSec = 5f, maxBurnTimeSec = 5f, input = ItemStack(BlockType.IRON_ORE, 1))
+        }
+        assertEquals(5f, world.containers.getFurnaceState(3, 50, 3).burnTimeSec, 0.01f)
+        world.containers.tickFurnaces(0.05f, world)
+        assertEquals(0f, world.containers.getFurnaceState(3, 50, 3).burnTimeSec, 0.01f)
+    }
+
+    @Test
+    fun v120_skinSelfHeal_atomicWrite_voidRescue_and_negativeParticleCoords() {
+        // 1. Atomic write helper writes and replaces cleanly
+        val tmpFile = java.io.File.createTempFile("novacraft_atomic_", ".txt")
+        try {
+            assertTrue(com.example.game.engine.NovaCraftStorage.atomicWriteText(tmpFile, "hello"))
+            assertEquals("hello", tmpFile.readText())
+            assertTrue(com.example.game.engine.NovaCraftStorage.atomicWriteText(tmpFile, "updated"))
+            assertEquals("updated", tmpFile.readText())
+        } finally {
+            tmpFile.delete()
+        }
+
+        // 2. Self-healing skin selector skips null/blank/corrupt entries and picks valid backup
+        val validEncoded = com.example.game.engine.NovaCraftStorage.encodePngBytesToSkinText(byteArrayOf(1, 2, 3, 4))
+        val picked = PlayerProfileManager.selectRecoverableSkinText(
+            listOf(null, "", "!!!not-base64!!!", validEncoded)
+        )
+        assertEquals(validEncoded, picked)
+
+        // 3. Void-fall safety rescue returns player above terrain
+        val world = VoxelWorld(seed = 12L, worldType = "flat")
+        val player = Player(0f, -25f, 0f)
+        player.update(world, 0.016f)
+        assertTrue("Player falling into void should be rescued above ground, got ${player.posY}", player.posY > 0f)
+
+        // 4. Negative-coordinate particle collision runs safely without throwing or wrapping wrong
+        val particles = ParticleSystem()
+        particles.spawnBlockBreak(-2.5f, 4.5f, -2.5f, BlockType.STONE)
+        repeat(10) {
+            particles.update(0.03f, world)
+        }
+    }
+}

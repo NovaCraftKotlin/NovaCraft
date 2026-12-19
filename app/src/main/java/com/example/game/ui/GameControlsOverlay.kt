@@ -289,8 +289,9 @@ fun GameControlsOverlay(
                 }
         ) {
             // ---------------- 2. POLISHED MCPE HOLLOW BREAKING & LOOK RETICLE ----------------
-            if (isHoldingDown && touchPos != null) {
-                val pos = touchPos!!
+            val currentTouch = touchPos
+            if (isHoldingDown && currentTouch != null) {
+                val pos = currentTouch
                 val circleRadiusPx = with(density) { 48.dp.toPx() }
 
                 Box(

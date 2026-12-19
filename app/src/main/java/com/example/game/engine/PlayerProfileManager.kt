@@ -14,13 +14,18 @@ data class PlayerProfile(
 
 /**
  * Persists player display name (default "Player1") and custom Minecraft skin
- * encoded cleanly into a Base64 `.txt` file (`custom_player_skin.txt` & synced into
- * `games/novacraft/skins/`) so textures never clutter the device photo gallery.
+ * with triple-layer redundancy + self-healing restore so skins survive app updates,
+ * cache clears, and reinstalls (with Android Auto Backup & `games/novacraft/skins/`):
+ * 1. Internal `filesDir/custom_player_skin.txt` (atomic write)
+ * 2. App-private external `getExternalFilesDir("skins")/active_skin.txt` (atomic write)
+ * 3. `SharedPreferences("novacraft_profile")` key `custom_skin_b64` (Auto Backup included)
+ * 4. Shared `games/novacraft/skins/active_skin.txt` when All-Files/Storage permission is granted
  */
 object PlayerProfileManager {
 
-    private const val PREFS_NAME = "novacraft_profile"
-    private const val KEY_PLAYER_NAME = "player_name"
+    const val PREFS_NAME = "novacraft_profile"
+    const val KEY_PLAYER_NAME = "player_name"
+    const val KEY_CUSTOM_SKIN_B64 = "custom_skin_b64"
     private const val LEGACY_SKIN_PNG_FILE = "custom_player_skin.png"
     const val DEFAULT_PLAYER_NAME = "Player1"
     const val MAX_NAME_LENGTH = 16
@@ -30,14 +35,29 @@ object PlayerProfileManager {
         return cleaned.ifEmpty { DEFAULT_PLAYER_NAME }
     }
 
+    /**
+     * Picks the first non-blank decodable skin text source in priority order.
+     * Extracted as a pure helper so JVM unit tests can verify self-healing selection.
+     */
+    internal fun selectRecoverableSkinText(candidates: List<String?>): String? {
+        for (candidate in candidates) {
+            if (!candidate.isNullOrBlank() && NovaCraftStorage.decodeSkinTextToPngBytes(candidate) != null) {
+                return candidate
+            }
+        }
+        return null
+    }
+
     fun loadProfile(context: Context): PlayerProfile {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val savedName = sanitizeName(prefs.getString(KEY_PLAYER_NAME, DEFAULT_PLAYER_NAME) ?: DEFAULT_PLAYER_NAME)
 
         val skinTxtFile = File(context.filesDir, NovaCraftStorage.INTERNAL_SKIN_TXT)
         val legacyPngFile = File(context.filesDir, LEGACY_SKIN_PNG_FILE)
+        val appExtSkinFile = NovaCraftStorage.appExternalSkinsDir(context)
+            ?.let { File(it, NovaCraftStorage.ACTIVE_SKIN_TXT) }
 
-        // One-time transparent migration from legacy `.png` into encoded `.txt`
+        // One-time transparent migration from legacy `.png` into encoded `.txt` across all layers
         if (!skinTxtFile.exists() && legacyPngFile.exists()) {
             try {
                 val rawPng = legacyPngFile.readBytes()
@@ -46,7 +66,9 @@ object PlayerProfileManager {
                     val normalized = SteveSkin.normalizeSkinBitmap(bmp)
                     if (bmp !== normalized) bmp.recycle()
                     if (normalized != null) {
-                        saveBitmapAsTxt(skinTxtFile, normalized)
+                        val encoded = encodeBitmapToSkinText(normalized)
+                        NovaCraftStorage.atomicWriteText(skinTxtFile, encoded)
+                        mirrorSkinTextToBackups(context, encoded)
                         normalized.recycle()
                     }
                 }
@@ -58,18 +80,35 @@ object PlayerProfileManager {
             legacyPngFile.delete()
         }
 
+        // Gather candidates across all 4 persistence layers (self-healing if primary is missing/corrupt)
+        val internalTxt = readTextSafely(skinTxtFile)
+        val appExtTxt = appExtSkinFile?.let { readTextSafely(it) }
+        val prefsTxt = prefs.getString(KEY_CUSTOM_SKIN_B64, null)
+        val sharedGamesTxt = NovaCraftStorage.readExternalActiveSkinText(context)
+
+        val orderedCandidates = listOf(internalTxt, appExtTxt, prefsTxt, sharedGamesTxt)
         var hasCustom = false
-        if (skinTxtFile.exists()) {
-            val bmp = decodeSkinFile(skinTxtFile)
-            if (bmp != null && SteveSkin.setCustomSkin(bmp)) {
+        for (candidate in orderedCandidates) {
+            if (candidate.isNullOrBlank()) continue
+            val bmp = decodeSkinTextToBitmap(candidate) ?: continue
+            if (SteveSkin.setCustomSkin(bmp)) {
                 hasCustom = true
-            } else {
-                skinTxtFile.delete()
-                SteveSkin.resetToDefault()
+                // Self-heal any missing or damaged backup layers automatically
+                if (candidate != internalTxt) {
+                    NovaCraftStorage.atomicWriteText(skinTxtFile, candidate)
+                }
+                if (candidate != appExtTxt || candidate != prefsTxt) {
+                    mirrorSkinTextToBackups(context, candidate)
+                }
+                break
             }
-        } else {
+        }
+
+        if (!hasCustom) {
+            // Do NOT delete backups on a transient decode failure; simply fall back visually to default Steve
             SteveSkin.preload()
         }
+
         return PlayerProfile(playerName = savedName, hasCustomSkin = hasCustom)
     }
 
@@ -99,13 +138,32 @@ object PlayerProfileManager {
                 )
             }
 
+            val encodedTxt = encodeBitmapToSkinText(normalized)
             val outTxt = File(context.filesDir, NovaCraftStorage.INTERNAL_SKIN_TXT)
-            saveBitmapAsTxt(outTxt, normalized)
+            val wrotePrimary = NovaCraftStorage.atomicWriteText(outTxt, encodedTxt)
+            mirrorSkinTextToBackups(context, encodedTxt)
+            if (!wrotePrimary) {
+                // SharedPrefs/app-external backup still holds the skin, continue gracefully
+            }
             File(context.filesDir, LEGACY_SKIN_PNG_FILE).let { if (it.exists()) it.delete() }
 
-            SteveSkin.setCustomSkin(normalized)
-            NovaCraftStorage.syncProfileAndSkinToExternal(context)
-            Result.success(SteveSkin.getSkinBitmap())
+            if (!SteveSkin.setCustomSkin(normalized)) {
+                normalized.recycle()
+                return Result.failure(IllegalStateException("Failed to apply normalized skin texture."))
+            }
+            // Release working copy only if SteveSkin made its own immutable copy
+            val active = SteveSkin.getSkinBitmap()
+            if (normalized !== active && !normalized.isRecycled) {
+                normalized.recycle()
+            }
+
+            // Ensure games/novacraft/skins backup is updated immediately when permission is granted
+            NovaCraftStorage.syncProfileAndSkinToExternal(
+                context = context,
+                clearExternalSkin = false,
+                createGamesIfMissing = true
+            )
+            Result.success(active)
         } catch (t: Throwable) {
             Result.failure(t)
         }
@@ -116,20 +174,55 @@ object PlayerProfileManager {
         if (skinTxt.exists()) skinTxt.delete()
         val legacyPng = File(context.filesDir, LEGACY_SKIN_PNG_FILE)
         if (legacyPng.exists()) legacyPng.delete()
+        NovaCraftStorage.appExternalSkinsDir(context)?.let { dir ->
+            val extSkin = File(dir, NovaCraftStorage.ACTIVE_SKIN_TXT)
+            if (extSkin.exists()) extSkin.delete()
+        }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_CUSTOM_SKIN_B64)
+            .apply()
         SteveSkin.resetToDefault()
-        NovaCraftStorage.syncProfileAndSkinToExternal(context)
+        NovaCraftStorage.syncProfileAndSkinToExternal(
+            context = context,
+            clearExternalSkin = true
+        )
     }
 
-    private fun saveBitmapAsTxt(targetTxt: File, bitmap: Bitmap) {
+    internal fun mirrorSkinTextToBackups(context: Context, encodedTxt: String) {
+        try {
+            NovaCraftStorage.appExternalSkinsDir(context)?.let { dir ->
+                NovaCraftStorage.atomicWriteText(File(dir, NovaCraftStorage.ACTIVE_SKIN_TXT), encodedTxt)
+            }
+        } catch (_: Throwable) {
+        }
+        try {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_CUSTOM_SKIN_B64, encodedTxt)
+                .commit()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun encodeBitmapToSkinText(bitmap: Bitmap): String {
         val baos = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.PNG, 100, baos)
-        val encodedTxt = NovaCraftStorage.encodePngBytesToSkinText(baos.toByteArray())
-        targetTxt.writeText(encodedTxt)
+        return NovaCraftStorage.encodePngBytesToSkinText(baos.toByteArray())
     }
 
-    private fun decodeSkinFile(txtFile: File): Bitmap? {
+    private fun readTextSafely(file: File): String? {
+        if (!file.exists() || !file.isFile) return null
         return try {
-            val bytes = NovaCraftStorage.decodeSkinTextToPngBytes(txtFile.readText()) ?: return null
+            file.readText().takeIf { it.isNotBlank() }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun decodeSkinTextToBitmap(text: String): Bitmap? {
+        return try {
+            val bytes = NovaCraftStorage.decodeSkinTextToPngBytes(text) ?: return null
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         } catch (_: Throwable) {
             null

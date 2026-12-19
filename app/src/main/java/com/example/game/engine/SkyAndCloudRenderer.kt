@@ -220,12 +220,13 @@ class SkyAndCloudRenderer {
 
         // 1. Night Stars (visible between sunset ~0.48 and sunrise ~0.02)
         val nightAlpha = computeNightFactor(timeOfDay)
-        if (nightAlpha > 0.02f && starVertexCount > 0) {
+        val stars = starBuffer
+        if (nightAlpha > 0.02f && starVertexCount > 0 && stars != null) {
             val twinkle = 0.85f + 0.15f * sin(skyTimer * 2.4f)
             GLES20.glUseProgram(colorProgram)
             GLES20.glUniformMatrix4fv(cMvpLoc, 1, false, modelMvp, 0)
             GLES20.glUniform4f(cTintLoc, 1f, 1f, 1f, (nightAlpha * twinkle).coerceIn(0f, 1f))
-            drawColoredBuffer(starBuffer!!, starVertexCount)
+            drawColoredBuffer(stars, starVertexCount)
         }
 
         // Normalize celestial direction

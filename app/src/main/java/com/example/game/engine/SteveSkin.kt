@@ -1,16 +1,14 @@
 package com.example.game.engine
 
 import android.graphics.Bitmap
-import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Rect
 import android.opengl.GLES20
 import android.opengl.GLUtils
 
 /**
- * Generates an authentic 64x64 classic Minecraft Steve skin texture with crisp pixel art:
- * - Head (8x8x8): textured brown hair, sideburns, eyes with indigo irises, nose, classic goatee/smile
- * - Torso (8x12x4): iconic cyan t-shirt with skin V-neck collar, folds, and tucked hem
- * - Arms (4x12x4): cyan sleeves (top 4px) + cuff shadow + warm skin forearm & hand (bottom 8px)
- * - Legs (4x12x4): indigo denim jeans (top 10px) + charcoal-gray boots (bottom 2px)
+ * Generates and manages the player's 64x64 classic Minecraft Steve / custom skin texture.
  */
 object SteveSkin {
 
@@ -30,9 +28,11 @@ object SteveSkin {
     }
 
     private fun ensureBitmap(): Bitmap {
-        cachedBitmap?.let { return it }
+        val current = cachedBitmap
+        if (current != null && !current.isRecycled) return current
         synchronized(lock) {
-            cachedBitmap?.let { return it }
+            val locked = cachedBitmap
+            if (locked != null && !locked.isRecycled) return locked
             return buildSteveBitmap().also { cachedBitmap = it }
         }
     }
@@ -47,9 +47,7 @@ object SteveSkin {
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-        GLES20.GL_TEXTURE_2D.let { target ->
-            GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-        }
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
         GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
         return texId
     }
@@ -57,13 +55,19 @@ object SteveSkin {
     fun getSkinBitmap(): Bitmap = ensureBitmap()
 
     /**
-     * Installs a normalized 64x64 custom skin bitmap and increments [skinRevision]
+     * Installs an immutable normalized 64x64 custom skin bitmap and increments [skinRevision]
      * so both OpenGL ES textures and Compose previews refresh immediately.
      */
     fun setCustomSkin(source: Bitmap): Boolean {
+        if (source.isRecycled) return false
         val normalized = normalizeSkinBitmap(source) ?: return false
+        val immutable = if (normalized.isMutable || normalized.config != Bitmap.Config.ARGB_8888) {
+            normalized.copy(Bitmap.Config.ARGB_8888, false)
+        } else {
+            normalized
+        }
         synchronized(lock) {
-            cachedBitmap = normalized
+            cachedBitmap = immutable
             skinRevision++
         }
         return true
@@ -81,9 +85,11 @@ object SteveSkin {
 
     /**
      * Normalizes standard Minecraft skins (64x64, HD square 128x128+, or legacy 64x32)
-     * into a crisp ARGB_8888 64x64 skin texture.
+     * into a crisp immutable ARGB_8888 64x64 skin texture.
+     * Legacy 64x32 skins properly horizontally mirror right limb faces onto left limbs.
      */
     fun normalizeSkinBitmap(source: Bitmap): Bitmap? {
+        if (source.isRecycled) return null
         val w = source.width
         val h = source.height
         if (w <= 0 || h <= 0) return null
@@ -99,20 +105,15 @@ object SteveSkin {
                 Bitmap.createScaledBitmap(source, 64, 32, false)
             }
             val upgraded = Bitmap.createBitmap(SKIN_SIZE, SKIN_SIZE, Bitmap.Config.ARGB_8888)
-            val canvas = android.graphics.Canvas(upgraded)
+            val canvas = Canvas(upgraded)
             canvas.drawBitmap(scaledLegacy, 0f, 0f, null)
 
-            // Upgrade 64x32 -> 64x64 by mirroring right leg & right arm into left leg & left arm
-            val srcLeg = android.graphics.Rect(0, 16, 16, 32)
-            val dstLeftLeg = android.graphics.Rect(16, 48, 32, 64)
-            canvas.drawBitmap(scaledLegacy, srcLeg, dstLeftLeg, null)
-
-            val srcArm = android.graphics.Rect(40, 16, 56, 32)
-            val dstLeftArm = android.graphics.Rect(32, 48, 48, 64)
-            canvas.drawBitmap(scaledLegacy, srcArm, dstLeftArm, null)
+            // Upgrade 64x32 -> 64x64 by mirroring each right leg/arm UV face onto left leg/arm
+            mirrorLegacyLimb(canvas, scaledLegacy, srcX = 0, srcY = 16, dstX = 16, dstY = 48)
+            mirrorLegacyLimb(canvas, scaledLegacy, srcX = 40, srcY = 16, dstX = 32, dstY = 48)
 
             if (scaledLegacy !== source) scaledLegacy.recycle()
-            upgraded
+            upgraded.copy(Bitmap.Config.ARGB_8888, false).also { upgraded.recycle() }
         } else {
             if (w == SKIN_SIZE && h == SKIN_SIZE) {
                 if (source.config == Bitmap.Config.ARGB_8888 && !source.isMutable) {
@@ -121,9 +122,36 @@ object SteveSkin {
                     source.copy(Bitmap.Config.ARGB_8888, false)
                 }
             } else {
-                Bitmap.createScaledBitmap(source, SKIN_SIZE, SKIN_SIZE, false)
+                val scaled = Bitmap.createScaledBitmap(source, SKIN_SIZE, SKIN_SIZE, false)
+                if (scaled.isMutable || scaled.config != Bitmap.Config.ARGB_8888) {
+                    scaled.copy(Bitmap.Config.ARGB_8888, false).also {
+                        if (scaled !== source) scaled.recycle()
+                    }
+                } else {
+                    scaled
+                }
             }
         }
+    }
+
+    private fun mirrorLegacyLimb(canvas: Canvas, src: Bitmap, srcX: Int, srcY: Int, dstX: Int, dstY: Int) {
+        fun drawFlipped(sx: Int, sy: Int, sw: Int, sh: Int, dx: Int, dy: Int) {
+            val sub = Bitmap.createBitmap(src, sx, sy, sw, sh)
+            val m = Matrix().apply { preScale(-1f, 1f) }
+            val flipped = Bitmap.createBitmap(sub, 0, 0, sw, sh, m, false)
+            canvas.drawBitmap(flipped, Rect(0, 0, sw, sh), Rect(dx, dy, dx + sw, dy + sh), null)
+            sub.recycle()
+            flipped.recycle()
+        }
+        // Top & bottom caps
+        drawFlipped(srcX + 4, srcY + 0, 4, 4, dstX + 4, dstY + 0)
+        drawFlipped(srcX + 8, srcY + 0, 4, 4, dstX + 8, dstY + 0)
+        // Outer / Inner swap + horizontal flip so shading and sleeve seams match
+        drawFlipped(srcX + 0, srcY + 4, 4, 12, dstX + 8, dstY + 4)
+        drawFlipped(srcX + 8, srcY + 4, 4, 12, dstX + 0, dstY + 4)
+        // Front & Back flipped horizontally
+        drawFlipped(srcX + 4, srcY + 4, 4, 12, dstX + 4, dstY + 4)
+        drawFlipped(srcX + 12, srcY + 4, 4, 12, dstX + 12, dstY + 4)
     }
 
     /**
@@ -144,6 +172,6 @@ object SteveSkin {
     private fun buildSteveBitmap(): Bitmap {
         val bmp = Bitmap.createBitmap(SKIN_SIZE, SKIN_SIZE, Bitmap.Config.ARGB_8888)
         bmp.setPixels(DefaultSteveSkinData.PIXELS, 0, SKIN_SIZE, 0, 0, SKIN_SIZE, SKIN_SIZE)
-        return bmp
+        return bmp.copy(Bitmap.Config.ARGB_8888, false).also { bmp.recycle() }
     }
 }

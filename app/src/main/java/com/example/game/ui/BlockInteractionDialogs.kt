@@ -2,11 +2,9 @@ package com.example.game.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,29 +23,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.testTag
@@ -71,127 +64,65 @@ import com.example.game.engine.InventoryHelper
 import com.example.game.engine.ItemStack
 import kotlinx.coroutines.delay
 
-/**
- * Shared dark obsidian 1.15 studio container shell with top gradient accent stripe.
- */
-@Composable
-private fun ModernStationShell(
-    accentStart: Color,
-    accentEnd: Color,
-    modifier: Modifier = Modifier,
-    content: @Composable BoxScope.() -> Unit
-) {
-    val shape = RoundedCornerShape(16.dp)
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF141B29), Color(0xFF0E131E))
-                )
-            )
-            .border(1.5.dp, Color(0xFF2B364B), shape)
-            .drawBehind {
-                drawRect(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            accentStart,
-                            accentEnd,
-                            Color.Transparent
-                        )
-                    ),
-                    topLeft = Offset.Zero,
-                    size = Size(size.width, 3.dp.toPx())
-                )
-            }
-            .padding(horizontal = 10.dp, vertical = 9.dp),
-        content = content
-    )
-}
-
-@Composable
-private fun ModernSectionCard(
-    modifier: Modifier = Modifier,
-    paddingHorizontal: Dp = 8.dp,
-    paddingVertical: Dp = 7.dp,
-    content: @Composable BoxScope.() -> Unit
-) {
-    val shape = RoundedCornerShape(12.dp)
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(Color(0xFF1A2232))
-            .border(1.dp, Color(0xFF2E3B52), shape)
-            .padding(horizontal = paddingHorizontal, vertical = paddingVertical),
-        content = content
-    )
-}
-
-@Composable
-private fun ModernStationCloseButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val shape = RoundedCornerShape(9.dp)
-    Box(
-        modifier = modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .clickable {
-                GameSoundEngine.play(GameSound.UI_CLICK)
-                onClick()
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(shape)
-                .background(Color(0xFF1E293B))
-                .border(1.dp, Color(0xFF3B4A62), shape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.Close,
-                contentDescription = "Close",
-                tint = Color(0xFFE2E8F0),
-                modifier = Modifier.size(16.dp)
-            )
-        }
-    }
-}
+private val McHeaderText = Color(0xFF404040)
 
 /**
- * Redesigned modern dark-obsidian rounded inventory slot showing an IsometricBlockIcon,
- * crisp stack counter badge, and durability bar.
+ * Classic Minecraft recessed #8B8B8B square inventory slot with #373737 top-left shadow
+ * and #FFFFFF bottom-right highlight, crisp stack counter, and durability bar.
  */
 @Composable
 fun ItemSlotCell(
     stack: ItemStack,
     slotSize: Dp,
     isSelected: Boolean = false,
-    highlightColor: Color = Color(0xFF38BDF8),
-    backgroundTint: Color = Color(0xFF131823),
+    highlightColor: Color = Color.White,
+    backgroundTint: Color = McColors.SlotBg,
     slotNumberText: String? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val iconSize = (slotSize * 0.74f).coerceIn(16.dp, 46.dp)
-    val shape = RoundedCornerShape(8.dp)
-    val effectiveFill = if (backgroundTint == McColors.SlotBg) {
-        Color(0xFF131823)
+    val effectiveFill = if (isSelected && backgroundTint == McColors.SlotBg) {
+        McColors.SlotHoverBg
     } else {
         backgroundTint
     }
-    val strokeColor = if (isSelected) highlightColor else Color(0xFF2E3A50)
-    val strokeWidth = if (isSelected) 1.6.dp else 1.dp
 
     Box(
         modifier = modifier
             .size(slotSize)
-            .clip(shape)
-            .background(if (isSelected && effectiveFill == Color(0xFF131823)) Color(0xFF1B2B40) else effectiveFill)
-            .border(strokeWidth, strokeColor, shape)
+            .drawBehind {
+                val bw = 1.8.dp.toPx()
+                drawRect(color = effectiveFill)
+                // Classic recessed bevel (#373737 top-left, #FFFFFF bottom-right)
+                drawRect(color = McColors.SlotShadow, topLeft = Offset.Zero, size = Size(size.width, bw))
+                drawRect(color = McColors.SlotShadow, topLeft = Offset.Zero, size = Size(bw, size.height))
+                drawRect(
+                    color = McColors.SlotHighlight,
+                    topLeft = Offset(0f, size.height - bw),
+                    size = Size(size.width, bw)
+                )
+                drawRect(
+                    color = McColors.SlotHighlight,
+                    topLeft = Offset(size.width - bw, 0f),
+                    size = Size(bw, size.height)
+                )
+                if (isSelected) {
+                    val ring = 2.dp.toPx()
+                    drawRect(color = highlightColor, topLeft = Offset.Zero, size = Size(size.width, ring))
+                    drawRect(color = highlightColor, topLeft = Offset.Zero, size = Size(ring, size.height))
+                    drawRect(
+                        color = highlightColor,
+                        topLeft = Offset(0f, size.height - ring),
+                        size = Size(size.width, ring)
+                    )
+                    drawRect(
+                        color = highlightColor,
+                        topLeft = Offset(size.width - ring, 0f),
+                        size = Size(ring, size.height)
+                    )
+                }
+            }
             .clickable {
                 GameSoundEngine.play(GameSound.UI_CLICK)
                 onClick()
@@ -202,25 +133,24 @@ fun ItemSlotCell(
         if (!stack.isEmpty) {
             IsometricBlockIcon(block = stack.type, size = iconSize)
             if (stack.count > 1) {
-                Text(
+                MinecraftShadowText(
                     text = "${stack.count}",
-                    fontSize = if (slotSize < 34.dp) 9.sp else 10.sp,
-                    fontWeight = FontWeight.Black,
+                    fontSize = if (slotSize < 34.dp) 9.sp else 10.5.sp,
                     fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Black,
                     color = Color.White,
+                    shadowColor = Color(0xFF3F3F3F),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xCC090D14))
-                        .padding(horizontal = 3.dp)
+                        .padding(end = 1.dp, bottom = 0.5.dp)
                 )
             }
             if (stack.type.maxDurability > 0 && stack.durability < stack.type.maxDurability) {
                 val frac = stack.durabilityFraction
                 val barColor = when {
-                    frac > 0.55f -> Color(0xFF34D399)
-                    frac > 0.25f -> Color(0xFFFBBF24)
-                    else -> Color(0xFFEF4444)
+                    frac > 0.55f -> Color(0xFF55FF55)
+                    frac > 0.25f -> Color(0xFFFFFF55)
+                    else -> Color(0xFFFF5555)
                 }
                 Box(
                     modifier = Modifier
@@ -228,8 +158,7 @@ fun ItemSlotCell(
                         .fillMaxWidth()
                         .padding(horizontal = 3.dp, vertical = 2.dp)
                         .height(2.5.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Color(0xCC0A0E16))
+                        .background(Color.Black)
                 ) {
                     Box(
                         modifier = Modifier
@@ -245,7 +174,7 @@ fun ItemSlotCell(
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
-                color = Color(0xFF64748B),
+                color = Color(0xFF585858),
                 maxLines = 1
             )
         }
@@ -253,17 +182,17 @@ fun ItemSlotCell(
 }
 
 /**
- * Modern glowing progress arrow used in Crafting Table (match state) and Furnace (smelt ratio).
+ * Classic blocky Minecraft arrow (flat gray track with crisp white/green fill).
  */
 @Composable
 private fun MinecraftBlockyArrow(
     progress: Float = 0f,
-    fillColor: Color = Color(0xFF34D399),
+    fillColor: Color = Color(0xFFEEEEEE),
     modifier: Modifier = Modifier
 ) {
     val clamped = progress.coerceIn(0f, 1f)
     Canvas(modifier = modifier) {
-        val shaftH = size.height * 0.40f
+        val shaftH = size.height * 0.38f
         val shaftY = (size.height - shaftH) / 2f
         val headStartX = size.width * 0.56f
 
@@ -291,7 +220,7 @@ private fun MinecraftBlockyArrow(
             }
         }
 
-        drawArrowShape(Color(0xFF2E3A50), size.width)
+        drawArrowShape(Color(0xFF8B8B8B), size.width)
         if (clamped > 0f) {
             drawArrowShape(fillColor, size.width * clamped)
         }
@@ -299,7 +228,7 @@ private fun MinecraftBlockyArrow(
 }
 
 /**
- * Modern glowing furnace ember flame gauge.
+ * Classic Minecraft furnace flame gauge (gray silhouette filling bottom-up with orange & yellow).
  */
 @Composable
 private fun MinecraftFlameIndicator(
@@ -320,19 +249,19 @@ private fun MinecraftFlameIndicator(
             lineTo(w * 0.22f, h * 0.44f)
             close()
         }
-        drawPath(flamePath, color = Color(0xFF2A3447))
+        drawPath(flamePath, color = Color(0xFF8B8B8B))
         if (litFrac > 0f) {
             val fillH = h * litFrac
             val topY = h - fillH
             drawRect(
-                color = Color(0xFFFF6D1A),
+                color = Color(0xFFFF7A14),
                 topLeft = Offset(w * 0.20f, topY.coerceAtLeast(h * 0.18f)),
                 size = Size(w * 0.60f, (h - topY.coerceAtLeast(h * 0.18f)).coerceAtLeast(0f))
             )
             drawRect(
-                color = Color(0xFFFFDC5A),
-                topLeft = Offset(w * 0.35f, (topY + h * 0.18f).coerceAtMost(h * 0.90f)),
-                size = Size(w * 0.30f, (h - (topY + h * 0.18f).coerceAtMost(h * 0.90f)).coerceAtLeast(0f))
+                color = Color(0xFFFFE14C),
+                topLeft = Offset(w * 0.36f, (topY + h * 0.18f).coerceAtMost(h * 0.90f)),
+                size = Size(w * 0.28f, (h - (topY + h * 0.18f).coerceAtMost(h * 0.90f)).coerceAtLeast(0f))
             )
         }
     }
@@ -346,8 +275,7 @@ private data class ChestSelection(
 )
 
 /**
- * Redesigned Modern Dark-Studio Chest GUI (27-slot Chest + 27-slot Player Backpack + 9-slot Hotbar).
- * Snug container sizing with guaranteed zero horizontal or vertical overflow.
+ * Classic Minecraft #C6C6C6 Chest GUI (27-slot Chest + 27-slot Inventory + 9-slot Hotbar).
  */
 @Composable
 fun ChestDialog(
@@ -420,8 +348,6 @@ fun ChestDialog(
         selected = null
     }
 
-    val usedChestSlots = chestSlots.count { !it.isEmpty }
-
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -429,7 +355,7 @@ fun ChestDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xA6070A10))
+                .background(Color(0x990A0A0C))
                 .safeDrawingPadding()
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center
@@ -438,16 +364,17 @@ fun ChestDialog(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                val gap = if (maxWidth < 380.dp) 2.dp else 3.dp
-                val widthCap = ((maxWidth - 48.dp - gap * 8) / 9f).coerceAtLeast(22.dp)
-                val heightCap = ((maxHeight - 134.dp) / 7.2f).coerceAtLeast(24.dp)
+                val widthCap = ((maxWidth - 36.dp) / 9f).coerceAtLeast(22.dp)
+                val heightCap = ((maxHeight - 122.dp) / 7.2f).coerceAtLeast(24.dp)
                 val slotSize = min(widthCap, heightCap).coerceAtMost(48.dp)
-                val gridWidth = slotSize * 9f + gap * 8f
-                val panelWidth = min(maxWidth, (gridWidth + 42.dp).coerceAtLeast(284.dp))
+                val gridWidth = slotSize * 9f
+                val panelWidth = min(maxWidth, (gridWidth + 28.dp).coerceAtLeast(270.dp))
 
-                ModernStationShell(
-                    accentStart = Color(0xFFF59E0B),
-                    accentEnd = Color(0xFF38BDF8),
+                MinecraftBeveledPanel(
+                    darkTheme = false,
+                    borderWidth = 2.dp,
+                    bevelWidth = 2.5.dp,
+                    contentPadding = 7.dp,
                     modifier = Modifier
                         .width(panelWidth)
                         .heightIn(max = maxHeight)
@@ -457,161 +384,126 @@ fun ChestDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Modern Header Strip
+                        // Classic Minecraft Header
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(Color(0xFF1F2A3C))
-                                    .border(1.dp, Color(0xFF3B4A62), RoundedCornerShape(9.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                IsometricBlockIcon(block = BlockType.CHEST, size = 24.dp)
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = "Chest",
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = Color(0xFFF1F5F9),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(Color(0xFF282218))
-                                            .border(1.dp, Color(0xFF926020), RoundedCornerShape(6.dp))
-                                            .padding(horizontal = 6.dp, vertical = 1.dp)
-                                    ) {
-                                        Text(
-                                            text = "$usedChestSlots/27",
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFFFBBF24),
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = "Coords $chestX, $chestY, $chestZ",
-                                    fontSize = 9.5.sp,
-                                    color = Color(0xFF94A3B8),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            ModernStationCloseButton(
+                            IsometricBlockIcon(block = BlockType.CHEST, size = 22.dp)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Chest",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = FontFamily.Monospace,
+                                color = McHeaderText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "${chestSlots.count { !it.isEmpty }}/27",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                color = Color(0xFF5A5A5A),
+                                maxLines = 1
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            MinecraftCloseButton(
                                 onClick = onDismiss,
+                                visualSize = 30.dp,
                                 modifier = Modifier.testTag("close_chest_button")
                             )
                         }
-
-                        Spacer(modifier = Modifier.height(5.dp))
 
                         Column(
                             modifier = Modifier
                                 .weight(1f, fill = false)
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState()),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            // 27-slot Chest Storage Card
-                            ModernSectionCard(paddingHorizontal = 7.dp, paddingVertical = 6.dp) {
-                                Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-                                    for (r in 0 until 3) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                                            for (c in 0 until 9) {
-                                                val idx = r * 9 + c
-                                                val sel = ChestSelection(ChestTargetType.CHEST, idx)
-                                                ItemSlotCell(
-                                                    stack = chestSlots.getOrElse(idx) { ItemStack.EMPTY },
-                                                    slotSize = slotSize,
-                                                    isSelected = selected == sel,
-                                                    highlightColor = Color(0xFFFBBF24),
-                                                    onClick = { applyClick(sel) },
-                                                    modifier = Modifier.testTag("chest_slot_$idx")
-                                                )
-                                            }
+                            // 27-slot Chest Grid (contiguous classic slots)
+                            Column {
+                                for (r in 0 until 3) {
+                                    Row {
+                                        for (c in 0 until 9) {
+                                            val idx = r * 9 + c
+                                            val sel = ChestSelection(ChestTargetType.CHEST, idx)
+                                            ItemSlotCell(
+                                                stack = chestSlots.getOrElse(idx) { ItemStack.EMPTY },
+                                                slotSize = slotSize,
+                                                isSelected = selected == sel,
+                                                highlightColor = Color.White,
+                                                onClick = { applyClick(sel) },
+                                                modifier = Modifier.testTag("chest_slot_$idx")
+                                            )
                                         }
                                     }
                                 }
                             }
 
-                            // Backpack + Hotbar Section Card
-                            ModernSectionCard(paddingHorizontal = 7.dp, paddingVertical = 6.dp) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(gap)
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .width(gridWidth)
-                                            .padding(bottom = 2.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "Backpack",
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF94A3B8)
-                                        )
-                                        Text(
-                                            text = if (selected != null) "Tap destination slot" else "Tap item to move",
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = if (selected != null) Color(0xFF38BDF8) else Color(0xFF64748B),
-                                            maxLines = 1
-                                        )
-                                    }
+                            Spacer(modifier = Modifier.height(6.dp))
 
-                                    for (r in 0 until 3) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                                            for (c in 0 until 9) {
-                                                val idx = r * 9 + c
-                                                val sel = ChestSelection(ChestTargetType.MAIN, idx)
-                                                ItemSlotCell(
-                                                    stack = mainInventorySlots.getOrElse(idx) { ItemStack.EMPTY },
-                                                    slotSize = slotSize,
-                                                    isSelected = selected == sel,
-                                                    onClick = { applyClick(sel) }
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .width(gridWidth)
-                                            .height(1.dp)
-                                            .background(Color(0xFF2E3B52))
+                            Row(
+                                modifier = Modifier
+                                    .width(gridWidth)
+                                    .padding(bottom = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Inventory",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = McHeaderText
+                                )
+                                if (selected != null) {
+                                    Text(
+                                        text = "Tap destination",
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = Color(0xFF2E5C25)
                                     )
-                                    Spacer(modifier = Modifier.height(2.dp))
+                                }
+                            }
 
-                                    Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                                        for (idx in 0 until 9) {
-                                            val sel = ChestSelection(ChestTargetType.HOTBAR, idx)
+                            // 27-slot Main Inventory Grid
+                            Column {
+                                for (r in 0 until 3) {
+                                    Row {
+                                        for (c in 0 until 9) {
+                                            val idx = r * 9 + c
+                                            val sel = ChestSelection(ChestTargetType.MAIN, idx)
                                             ItemSlotCell(
-                                                stack = hotbarSlots.getOrElse(idx) { ItemStack.EMPTY },
+                                                stack = mainInventorySlots.getOrElse(idx) { ItemStack.EMPTY },
                                                 slotSize = slotSize,
                                                 isSelected = selected == sel,
-                                                slotNumberText = "${idx + 1}",
                                                 onClick = { applyClick(sel) }
                                             )
                                         }
                                     }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            // 9-slot Hotbar
+                            Row {
+                                for (idx in 0 until 9) {
+                                    val sel = ChestSelection(ChestTargetType.HOTBAR, idx)
+                                    ItemSlotCell(
+                                        stack = hotbarSlots.getOrElse(idx) { ItemStack.EMPTY },
+                                        slotSize = slotSize,
+                                        isSelected = selected == sel,
+                                        slotNumberText = "${idx + 1}",
+                                        onClick = { applyClick(sel) }
+                                    )
                                 }
                             }
                         }
@@ -630,9 +522,8 @@ private data class CraftSelection(
 )
 
 /**
- * Redesigned Modern Dark-Studio 3x3 Crafting Table GUI:
- * - Responsive docked Recipe Book on wide screens (>= 560dp), clean toggleable view on compact phones
- * - Snug, zero-overflow 3x3 Crafting Grid + Glowing Arrow + Output Result + Backpack & Hotbar
+ * Classic Minecraft #C6C6C6 3x3 Crafting Table GUI with optional docked Recipe Book.
+ * Safely flushes leftover grid items on close, dismiss, AND Android system Back press.
  */
 @Composable
 fun CraftingTableDialog(
@@ -644,18 +535,38 @@ fun CraftingTableDialog(
     var craftGrid by remember { mutableStateOf(List(9) { ItemStack.EMPTY }) }
     var selected by remember { mutableStateOf<CraftSelection?>(null) }
 
+    val latestHotbar by rememberUpdatedState(hotbarSlots)
+    val latestMain by rememberUpdatedState(mainInventorySlots)
+    val latestGrid by rememberUpdatedState(craftGrid)
+    val latestUpdateInventory by rememberUpdatedState(onUpdateInventory)
+
     val matchedRecipe = remember(craftGrid) { CraftingRecipes.findMatch(craftGrid) }
 
     fun returnGridToInventory() {
-        val nextHotbar = hotbarSlots.toMutableList()
-        val nextMain = mainInventorySlots.toMutableList()
-        for (st in craftGrid) {
+        val current = latestGrid
+        if (current.all { it.isEmpty }) return
+        val nextHotbar = latestHotbar.toMutableList()
+        val nextMain = latestMain.toMutableList()
+        val remaining = MutableList(9) { ItemStack.EMPTY }
+        for (i in current.indices) {
+            val st = current[i]
             if (!st.isEmpty) {
-                InventoryHelper.addStack(nextHotbar, nextMain, st)
+                if (InventoryHelper.canFitStack(nextHotbar, nextMain, st)) {
+                    InventoryHelper.addStack(nextHotbar, nextMain, st)
+                } else {
+                    remaining[i] = st
+                }
             }
         }
-        craftGrid = List(9) { ItemStack.EMPTY }
-        onUpdateInventory(nextHotbar, nextMain)
+        craftGrid = remaining
+        latestUpdateInventory(nextHotbar, nextMain)
+    }
+
+    // Flush items back to inventory even when dismissed via Android system BackHandler
+    DisposableEffect(Unit) {
+        onDispose {
+            returnGridToInventory()
+        }
     }
 
     fun handleClose() {
@@ -695,7 +606,8 @@ fun CraftingTableDialog(
 
         val src = readSlot(prev)
         if (prev.type != CraftSourceType.GRID && target.type == CraftSourceType.GRID && tappedStack.isEmpty && src.count > 1) {
-            writeSlot(target, src.copy(count = 1))
+            val dur = if (src.type.maxDurability > 0) src.durability else 0
+            writeSlot(target, ItemStack(src.type, 1, dur))
             writeSlot(prev, src.copy(count = src.count - 1))
         } else if (!src.isEmpty && !tappedStack.isEmpty && src.type == tappedStack.type && tappedStack.count < tappedStack.type.maxStackSize) {
             val space = tappedStack.type.maxStackSize - tappedStack.count
@@ -717,8 +629,10 @@ fun CraftingTableDialog(
         val recipe = matchedRecipe ?: return
         val nextHotbar = hotbarSlots.toMutableList()
         val nextMain = mainInventorySlots.toMutableList()
-        val nextGrid = craftGrid.toMutableList()
+        // Never consume ingredients if the player's inventory cannot hold the entire crafted result
+        if (!InventoryHelper.canFitStack(nextHotbar, nextMain, recipe.result)) return
 
+        val nextGrid = craftGrid.toMutableList()
         for (i in 0 until 9) {
             val st = nextGrid[i]
             if (!st.isEmpty) {
@@ -726,7 +640,7 @@ fun CraftingTableDialog(
                 nextGrid[i] = if (left <= 0) ItemStack.EMPTY else st.copy(count = left)
             }
         }
-        InventoryHelper.addStack(nextHotbar, nextMain, recipe.result)
+        InventoryHelper.addStack(nextHotbar, nextMain, recipe.result.copy())
         craftGrid = nextGrid
         onUpdateInventory(nextHotbar, nextMain)
         selected = null
@@ -737,7 +651,11 @@ fun CraftingTableDialog(
         val nextHotbar = hotbarSlots.toMutableList()
         val nextMain = mainInventorySlots.toMutableList()
         for (st in craftGrid) {
-            if (!st.isEmpty) InventoryHelper.addStack(nextHotbar, nextMain, st)
+            if (!st.isEmpty && InventoryHelper.canFitStack(nextHotbar, nextMain, st)) {
+                InventoryHelper.addStack(nextHotbar, nextMain, st)
+            } else if (!st.isEmpty) {
+                return
+            }
         }
         val nextGrid = MutableList(9) { ItemStack.EMPTY }
         if (CraftingRecipes.canCraftFromInventory(recipe, nextHotbar, nextMain)) {
@@ -772,7 +690,7 @@ fun CraftingTableDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xA6070A10))
+                .background(Color(0x990A0A0C))
                 .safeDrawingPadding()
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center
@@ -784,33 +702,34 @@ fun CraftingTableDialog(
                 val canDockRecipeBook = maxWidth >= 560.dp
                 var showRecipeBook by remember(canDockRecipeBook) { mutableStateOf(canDockRecipeBook) }
                 val recipeBookWidth = if (canDockRecipeBook && showRecipeBook) {
-                    (maxWidth * 0.28f).coerceIn(148.dp, 196.dp)
+                    (maxWidth * 0.27f).coerceIn(142.dp, 186.dp)
                 } else {
                     0.dp
                 }
-                val mainAreaMaxWidth = (maxWidth - recipeBookWidth - if (recipeBookWidth > 0.dp) 36.dp else 24.dp)
+                val mainAreaMaxWidth = (maxWidth - recipeBookWidth - if (recipeBookWidth > 0.dp) 24.dp else 12.dp)
                     .coerceAtLeast(240.dp)
-                val gap = if (mainAreaMaxWidth < 340.dp) 2.dp else 2.8.dp
-                val widthCap = ((mainAreaMaxWidth - 26.dp - gap * 8) / 9f).coerceAtLeast(22.dp)
-                val heightCap = ((maxHeight - 120.dp) / 7.2f).coerceAtLeast(24.dp)
+                val widthCap = ((mainAreaMaxWidth - 22.dp) / 9f).coerceAtLeast(22.dp)
+                val heightCap = ((maxHeight - 118.dp) / 7.2f).coerceAtLeast(24.dp)
                 val slotSize = min(widthCap, heightCap).coerceAtMost(46.dp)
-                val gridWidth = slotSize * 9f + gap * 8f
+                val gridWidth = slotSize * 9f
                 val totalDialogWidth = min(
                     maxWidth,
-                    (gridWidth + 42.dp + if (canDockRecipeBook && showRecipeBook) recipeBookWidth + 12.dp else 0.dp)
-                        .coerceAtLeast(288.dp)
+                    (gridWidth + 28.dp + if (canDockRecipeBook && showRecipeBook) recipeBookWidth + 10.dp else 0.dp)
+                        .coerceAtLeast(276.dp)
                 )
 
-                ModernStationShell(
-                    accentStart = Color(0xFF34D399),
-                    accentEnd = Color(0xFF38BDF8),
+                MinecraftBeveledPanel(
+                    darkTheme = false,
+                    borderWidth = 2.dp,
+                    bevelWidth = 2.5.dp,
+                    contentPadding = 7.dp,
                     modifier = Modifier
                         .width(totalDialogWidth)
                         .heightIn(max = maxHeight)
                         .testTag("crafting_table_dialog")
                 ) {
                     Row(modifier = Modifier.fillMaxWidth()) {
-                        // Docked Left Recipe Book Panel on Landscape / Tablets
+                        // Left Recipe Book (classic recessed stone panel)
                         if (canDockRecipeBook && showRecipeBook) {
                             RecipeBookPanel(
                                 hotbarSlots = hotbarSlots,
@@ -823,85 +742,70 @@ fun CraftingTableDialog(
                             Spacer(modifier = Modifier.width(8.dp))
                         }
 
-                        // Right/Main Crafting + Inventory Pane
+                        // Right/Main 3x3 Crafting + Inventory Area
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
                         ) {
-                            // Header Row
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .background(Color(0xFF1F2A3C))
-                                        .border(1.dp, Color(0xFF3B4A62), RoundedCornerShape(9.dp)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    IsometricBlockIcon(block = BlockType.CRAFTING_TABLE, size = 22.dp)
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = if (!canDockRecipeBook && showRecipeBook) "Recipe Book" else "Crafting Table",
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = Color(0xFFF1F5F9),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "3x3 Workbench",
-                                        fontSize = 9.5.sp,
-                                        color = Color(0xFF94A3B8),
-                                        maxLines = 1
-                                    )
-                                }
+                                IsometricBlockIcon(block = BlockType.CRAFTING_TABLE, size = 22.dp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (!canDockRecipeBook && showRecipeBook) "Recipe Book" else "Crafting",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = McHeaderText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
 
-                                // Modern Pill Toggle for Recipe Book
+                                // Classic Minecraft stone Recipe Book toggle button
                                 Box(
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (showRecipeBook) Color(0xFF059669) else Color(0xFF1E293B))
-                                        .border(
-                                            1.dp,
-                                            if (showRecipeBook) Color(0xFF34D399) else Color(0xFF3B4A62),
-                                            RoundedCornerShape(8.dp)
+                                        .background(McColors.OuterBorder)
+                                        .padding(1.5.dp)
+                                        .background(
+                                            if (showRecipeBook) McColors.GreenBase else McColors.StoneBtnBase
                                         )
                                         .clickable { showRecipeBook = !showRecipeBook }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
                                         .testTag("toggle_recipe_book_button"),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = if (showRecipeBook) {
-                                            if (canDockRecipeBook) "Hide Book" else "Grid"
+                                            if (canDockRecipeBook) "Hide" else "Grid"
                                         } else {
                                             "Recipes"
                                         },
                                         fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White,
+                                        fontWeight = FontWeight.Black,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = if (showRecipeBook) Color.White else McColors.TextDark,
                                         maxLines = 1
                                     )
                                 }
 
                                 Spacer(modifier = Modifier.width(2.dp))
 
-                                ModernStationCloseButton(
+                                MinecraftCloseButton(
                                     onClick = { handleClose() },
+                                    visualSize = 30.dp,
                                     modifier = Modifier.testTag("close_crafting_button")
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(5.dp))
-
                             if (!canDockRecipeBook && showRecipeBook) {
+                                Spacer(modifier = Modifier.height(4.dp))
                                 RecipeBookPanel(
                                     hotbarSlots = hotbarSlots,
                                     mainInventorySlots = mainInventorySlots,
@@ -919,130 +823,126 @@ fun CraftingTableDialog(
                                         .weight(1f)
                                         .fillMaxWidth()
                                         .verticalScroll(rememberScrollState()),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    // 3x3 Workbench Matrix Card
-                                    ModernSectionCard(
-                                        paddingHorizontal = 10.dp,
-                                        paddingVertical = 7.dp,
-                                        modifier = Modifier.width(gridWidth + 14.dp)
+                                    Spacer(modifier = Modifier.height(4.dp))
+
+                                    // Classic 3x3 Crafting Grid + Blocky Arrow + Result Slot
+                                    Row(
+                                        modifier = Modifier.width(gridWidth),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.Center
-                                        ) {
-                                            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-                                                for (r in 0 until 3) {
-                                                    Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                                                        for (c in 0 until 3) {
-                                                            val idx = r * 3 + c
-                                                            val sel = CraftSelection(CraftSourceType.GRID, idx)
-                                                            ItemSlotCell(
-                                                                stack = craftGrid[idx],
-                                                                slotSize = slotSize,
-                                                                isSelected = selected == sel,
-                                                                onClick = { handleSlotClick(sel) },
-                                                                modifier = Modifier.testTag("craft_grid_slot_$idx")
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-
-                                            Spacer(modifier = Modifier.width(if (slotSize < 32.dp) 10.dp else 16.dp))
-
-                                            MinecraftBlockyArrow(
-                                                progress = if (matchedRecipe != null) 1f else 0f,
-                                                fillColor = Color(0xFF34D399),
-                                                modifier = Modifier.size(
-                                                    width = if (slotSize < 32.dp) 24.dp else 32.dp,
-                                                    height = if (slotSize < 32.dp) 18.dp else 22.dp
-                                                )
-                                            )
-
-                                            Spacer(modifier = Modifier.width(if (slotSize < 32.dp) 10.dp else 16.dp))
-
-                                            Column(
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                val resultStack = matchedRecipe?.result ?: ItemStack.EMPTY
-                                                ItemSlotCell(
-                                                    stack = resultStack,
-                                                    slotSize = slotSize + 6.dp,
-                                                    isSelected = matchedRecipe != null,
-                                                    highlightColor = Color(0xFF34D399),
-                                                    backgroundTint = if (!resultStack.isEmpty) Color(0xFF103429) else Color(0xFF131823),
-                                                    onClick = { handleCraftResultClick() },
-                                                    modifier = Modifier.testTag("craft_result_slot")
-                                                )
-                                                if (craftGrid.any { !it.isEmpty }) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .minimumInteractiveComponentSize()
-                                                            .clip(RoundedCornerShape(6.dp))
-                                                            .background(Color(0xFF283548))
-                                                            .border(1.dp, Color(0xFF475569), RoundedCornerShape(6.dp))
-                                                            .clickable { returnGridToInventory() }
-                                                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Text(
-                                                            text = "Clear",
-                                                            fontSize = 9.5.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = Color(0xFFE2E8F0)
+                                        Column {
+                                            for (r in 0 until 3) {
+                                                Row {
+                                                    for (c in 0 until 3) {
+                                                        val idx = r * 3 + c
+                                                        val sel = CraftSelection(CraftSourceType.GRID, idx)
+                                                        ItemSlotCell(
+                                                            stack = craftGrid[idx],
+                                                            slotSize = slotSize,
+                                                            isSelected = selected == sel,
+                                                            onClick = { handleSlotClick(sel) },
+                                                            modifier = Modifier.testTag("craft_grid_slot_$idx")
                                                         )
                                                     }
                                                 }
                                             }
                                         }
-                                    }
 
-                                    // Player Backpack + Hotbar Card
-                                    ModernSectionCard(paddingHorizontal = 7.dp, paddingVertical = 6.dp) {
+                                        Spacer(modifier = Modifier.width(if (slotSize < 32.dp) 10.dp else 16.dp))
+
+                                        MinecraftBlockyArrow(
+                                            progress = if (matchedRecipe != null) 1f else 0f,
+                                            fillColor = Color(0xFF47B33D),
+                                            modifier = Modifier.size(
+                                                width = if (slotSize < 32.dp) 24.dp else 32.dp,
+                                                height = if (slotSize < 32.dp) 18.dp else 22.dp
+                                            )
+                                        )
+
+                                        Spacer(modifier = Modifier.width(if (slotSize < 32.dp) 10.dp else 16.dp))
+
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(gap)
+                                            verticalArrangement = Arrangement.spacedBy(3.dp)
                                         ) {
-                                            for (r in 0 until 3) {
-                                                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                                                    for (c in 0 until 9) {
-                                                        val idx = r * 9 + c
-                                                        val sel = CraftSelection(CraftSourceType.MAIN, idx)
-                                                        ItemSlotCell(
-                                                            stack = mainInventorySlots.getOrElse(idx) { ItemStack.EMPTY },
-                                                            slotSize = slotSize,
-                                                            isSelected = selected == sel,
-                                                            onClick = { handleSlotClick(sel) }
-                                                        )
-                                                    }
+                                            val resultStack = matchedRecipe?.result ?: ItemStack.EMPTY
+                                            ItemSlotCell(
+                                                stack = resultStack,
+                                                slotSize = slotSize + 6.dp,
+                                                isSelected = matchedRecipe != null,
+                                                highlightColor = Color(0xFF55FF55),
+                                                backgroundTint = if (!resultStack.isEmpty) Color(0xFF6B8A68) else McColors.SlotBg,
+                                                onClick = { handleCraftResultClick() },
+                                                modifier = Modifier.testTag("craft_result_slot")
+                                            )
+                                            if (craftGrid.any { !it.isEmpty }) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .minimumInteractiveComponentSize()
+                                                        .background(McColors.OuterBorder)
+                                                        .padding(1.dp)
+                                                        .background(McColors.StoneBtnBase)
+                                                        .clickable { returnGridToInventory() }
+                                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = "Clear",
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.Black,
+                                                        fontFamily = FontFamily.Monospace,
+                                                        color = McColors.TextDark
+                                                    )
                                                 }
                                             }
+                                        }
+                                    }
 
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Box(
-                                                modifier = Modifier
-                                                    .width(gridWidth)
-                                                    .height(1.dp)
-                                                    .background(Color(0xFF2E3B52))
-                                            )
-                                            Spacer(modifier = Modifier.height(2.dp))
+                                    Spacer(modifier = Modifier.height(6.dp))
 
-                                            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                                                for (idx in 0 until 9) {
-                                                    val sel = CraftSelection(CraftSourceType.HOTBAR, idx)
+                                    Text(
+                                        text = "Inventory",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Black,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = McHeaderText,
+                                        modifier = Modifier
+                                            .width(gridWidth)
+                                            .padding(bottom = 2.dp)
+                                    )
+
+                                    Column {
+                                        for (r in 0 until 3) {
+                                            Row {
+                                                for (c in 0 until 9) {
+                                                    val idx = r * 9 + c
+                                                    val sel = CraftSelection(CraftSourceType.MAIN, idx)
                                                     ItemSlotCell(
-                                                        stack = hotbarSlots.getOrElse(idx) { ItemStack.EMPTY },
+                                                        stack = mainInventorySlots.getOrElse(idx) { ItemStack.EMPTY },
                                                         slotSize = slotSize,
                                                         isSelected = selected == sel,
-                                                        slotNumberText = "${idx + 1}",
                                                         onClick = { handleSlotClick(sel) }
                                                     )
                                                 }
                                             }
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(6.dp))
+
+                                    Row {
+                                        for (idx in 0 until 9) {
+                                            val sel = CraftSelection(CraftSourceType.HOTBAR, idx)
+                                            ItemSlotCell(
+                                                stack = hotbarSlots.getOrElse(idx) { ItemStack.EMPTY },
+                                                slotSize = slotSize,
+                                                isSelected = selected == sel,
+                                                slotNumberText = "${idx + 1}",
+                                                onClick = { handleSlotClick(sel) }
+                                            )
                                         }
                                     }
                                 }
@@ -1062,53 +962,54 @@ private fun RecipeBookPanel(
     onSelectRecipe: (CraftingRecipe) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    ModernSectionCard(
-        paddingHorizontal = 6.dp,
-        paddingVertical = 6.dp,
+    MinecraftInsetBox(
+        backgroundColor = Color(0xFF707070),
+        bevelWidth = 2.dp,
         modifier = modifier
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF34D399))
-                )
-                Text(
-                    text = "Recipes",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFFE2E8F0),
-                    maxLines = 1
-                )
-            }
-            Spacer(modifier = Modifier.height(5.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(4.dp)
+        ) {
+            MinecraftShadowText(
+                text = "Recipe Book",
+                fontSize = 10.5.sp,
+                fontFamily = FontFamily.Monospace,
+                color = Color.White,
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.height(4.dp))
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                contentPadding = PaddingValues(bottom = 4.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                contentPadding = PaddingValues(bottom = 2.dp)
             ) {
                 items(CraftingRecipes.ALL_RECIPES) { recipe ->
                     val canCraft = CraftingRecipes.canCraftFromInventory(recipe, hotbarSlots, mainInventorySlots)
-                    val cardShape = RoundedCornerShape(8.dp)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 40.dp)
-                            .clip(cardShape)
-                            .background(if (canCraft) Color(0xFF123228) else Color(0xFF131823))
-                            .border(
-                                width = 1.dp,
-                                color = if (canCraft) Color(0xFF34D399) else Color(0xFF283347),
-                                shape = cardShape
-                            )
+                            .defaultMinSize(minHeight = 42.dp)
+                            .background(if (canCraft) Color(0xFF3E6B38) else McColors.SlotBg)
+                            .drawBehind {
+                                val bw = 1.5.dp.toPx()
+                                drawRect(color = McColors.SlotHighlight.copy(alpha = 0.7f), size = Size(size.width, bw))
+                                drawRect(color = McColors.SlotHighlight.copy(alpha = 0.7f), size = Size(bw, size.height))
+                                drawRect(
+                                    color = McColors.SlotShadow,
+                                    topLeft = Offset(0f, size.height - bw),
+                                    size = Size(size.width, bw)
+                                )
+                                drawRect(
+                                    color = McColors.SlotShadow,
+                                    topLeft = Offset(size.width - bw, 0f),
+                                    size = Size(bw, size.height)
+                                )
+                            }
                             .clickable(enabled = canCraft) { onSelectRecipe(recipe) }
-                            .padding(horizontal = 7.dp, vertical = 5.dp)
-                            .alpha(if (canCraft) 1f else 0.55f)
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .alpha(if (canCraft) 1f else 0.62f)
                             .testTag("recipe_${recipe.id}"),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1117,18 +1018,19 @@ private fun RecipeBookPanel(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = recipe.result.type.displayName,
-                                fontSize = 10.sp,
+                                fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFFF1F5F9),
+                                fontFamily = FontFamily.Monospace,
+                                color = if (canCraft) Color.White else Color(0xFF202020),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             if (recipe.result.count > 1) {
                                 Text(
                                     text = "x${recipe.result.count}",
-                                    fontSize = 9.sp,
+                                    fontSize = 8.5.sp,
                                     fontFamily = FontFamily.Monospace,
-                                    color = Color(0xFF94A3B8),
+                                    color = if (canCraft) Color(0xFFDDDDDD) else Color(0xFF404040),
                                     maxLines = 1
                                 )
                             }
@@ -1172,8 +1074,8 @@ private data class FurnaceSelection(
 )
 
 /**
- * Redesigned Modern Dark-Studio Furnace GUI with Ore Input, Ember Flame, Fuel,
- * Glowing Smelting Progress Arrow, Output Result, and Player Inventory.
+ * Classic Minecraft #C6C6C6 Furnace GUI with Input, Flame Gauge, Fuel,
+ * Progress Arrow, Output, and safe inventory transfer logic (no output loss on full bag).
  */
 @Composable
 fun FurnaceDialog(
@@ -1204,14 +1106,17 @@ fun FurnaceDialog(
         val nextHotbar = hotbarSlots.toMutableList()
         val nextMain = mainInventorySlots.toMutableList()
 
-        if (selected == null && target.type == FurnaceSourceType.OUTPUT) {
-            if (!furnaceState.output.isEmpty) {
-                InventoryHelper.addStack(nextHotbar, nextMain, furnaceState.output)
+        // Allow collecting smelted output whenever tapped, even if another slot was previously selected
+        if (target.type == FurnaceSourceType.OUTPUT) {
+            val outStack = furnaceState.output
+            if (!outStack.isEmpty && InventoryHelper.canFitStack(nextHotbar, nextMain, outStack)) {
+                InventoryHelper.addStack(nextHotbar, nextMain, outStack)
                 containers.updateFurnaceState(furnaceX, furnaceY, furnaceZ) {
                     it.copy(output = ItemStack.EMPTY)
                 }
                 onUpdateInventory(nextHotbar, nextMain)
             }
+            selected = null
             return
         }
 
@@ -1234,11 +1139,6 @@ fun FurnaceDialog(
             return
         }
 
-        if (target.type == FurnaceSourceType.OUTPUT) {
-            selected = null
-            return
-        }
-
         val srcStack = readSlot(prev, furnaceState)
         if (target.type == FurnaceSourceType.FUEL && !srcStack.isEmpty &&
             containers.fuelDurationSec(srcStack.type) <= 0f
@@ -1247,45 +1147,45 @@ fun FurnaceDialog(
             return
         }
 
-        containers.updateFurnaceState(furnaceX, furnaceY, furnaceZ) { f ->
-            var nextInput = f.input
-            var nextFuel = f.fuel
-            var nextOutput = f.output
+        // Compute new slot values safely outside the container lock
+        var updatedInput = furnaceState.input
+        var updatedFuel = furnaceState.fuel
+        var updatedOutput = furnaceState.output
 
-            fun readCur(s: FurnaceSelection): ItemStack = when (s.type) {
-                FurnaceSourceType.INPUT -> nextInput
-                FurnaceSourceType.FUEL -> nextFuel
-                FurnaceSourceType.OUTPUT -> nextOutput
-                FurnaceSourceType.MAIN -> nextMain[s.index]
-                FurnaceSourceType.HOTBAR -> nextHotbar[s.index]
-            }
-
-            fun writeCur(s: FurnaceSelection, st: ItemStack) {
-                when (s.type) {
-                    FurnaceSourceType.INPUT -> nextInput = st.normalized()
-                    FurnaceSourceType.FUEL -> nextFuel = st.normalized()
-                    FurnaceSourceType.OUTPUT -> nextOutput = st.normalized()
-                    FurnaceSourceType.MAIN -> nextMain[s.index] = st.normalized()
-                    FurnaceSourceType.HOTBAR -> nextHotbar[s.index] = st.normalized()
-                }
-            }
-
-            val a = readCur(prev)
-            val b = readCur(target)
-            if (!a.isEmpty && !b.isEmpty && a.type == b.type && b.count < b.type.maxStackSize) {
-                val space = b.type.maxStackSize - b.count
-                val move = minOf(space, a.count)
-                writeCur(target, b.copy(count = b.count + move))
-                val rem = a.count - move
-                writeCur(prev, if (rem <= 0) ItemStack.EMPTY else a.copy(count = rem))
-            } else {
-                writeCur(prev, b)
-                writeCur(target, a)
-            }
-
-            f.copy(input = nextInput, fuel = nextFuel, output = nextOutput)
+        fun readCur(s: FurnaceSelection): ItemStack = when (s.type) {
+            FurnaceSourceType.INPUT -> updatedInput
+            FurnaceSourceType.FUEL -> updatedFuel
+            FurnaceSourceType.OUTPUT -> updatedOutput
+            FurnaceSourceType.MAIN -> nextMain[s.index]
+            FurnaceSourceType.HOTBAR -> nextHotbar[s.index]
         }
 
+        fun writeCur(s: FurnaceSelection, st: ItemStack) {
+            when (s.type) {
+                FurnaceSourceType.INPUT -> updatedInput = st.normalized()
+                FurnaceSourceType.FUEL -> updatedFuel = st.normalized()
+                FurnaceSourceType.OUTPUT -> updatedOutput = st.normalized()
+                FurnaceSourceType.MAIN -> nextMain[s.index] = st.normalized()
+                FurnaceSourceType.HOTBAR -> nextHotbar[s.index] = st.normalized()
+            }
+        }
+
+        val a = readCur(prev)
+        val b = readCur(target)
+        if (!a.isEmpty && !b.isEmpty && a.type == b.type && b.count < b.type.maxStackSize) {
+            val space = b.type.maxStackSize - b.count
+            val move = minOf(space, a.count)
+            writeCur(target, b.copy(count = b.count + move))
+            val rem = a.count - move
+            writeCur(prev, if (rem <= 0) ItemStack.EMPTY else a.copy(count = rem))
+        } else {
+            writeCur(prev, b)
+            writeCur(target, a)
+        }
+
+        containers.updateFurnaceState(furnaceX, furnaceY, furnaceZ) { f ->
+            f.copy(input = updatedInput, fuel = updatedFuel, output = updatedOutput)
+        }
         onUpdateInventory(nextHotbar, nextMain)
         selected = null
     }
@@ -1297,7 +1197,7 @@ fun FurnaceDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xA6070A10))
+                .background(Color(0x990A0A0C))
                 .safeDrawingPadding()
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center
@@ -1306,16 +1206,17 @@ fun FurnaceDialog(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                val gap = if (maxWidth < 380.dp) 2.dp else 3.dp
-                val widthCap = ((maxWidth - 48.dp - gap * 8) / 9f).coerceAtLeast(22.dp)
-                val heightCap = ((maxHeight - 130.dp) / 6.9f).coerceAtLeast(24.dp)
+                val widthCap = ((maxWidth - 36.dp) / 9f).coerceAtLeast(22.dp)
+                val heightCap = ((maxHeight - 120.dp) / 6.9f).coerceAtLeast(24.dp)
                 val slotSize = min(widthCap, heightCap).coerceAtMost(48.dp)
-                val gridWidth = slotSize * 9f + gap * 8f
-                val panelWidth = min(maxWidth, (gridWidth + 42.dp).coerceAtLeast(284.dp))
+                val gridWidth = slotSize * 9f
+                val panelWidth = min(maxWidth, (gridWidth + 28.dp).coerceAtLeast(270.dp))
 
-                ModernStationShell(
-                    accentStart = if (furnaceState.isBurning) Color(0xFFFF7A1A) else Color(0xFF64748B),
-                    accentEnd = if (furnaceState.isBurning) Color(0xFFFBBF24) else Color(0xFF38BDF8),
+                MinecraftBeveledPanel(
+                    darkTheme = false,
+                    borderWidth = 2.dp,
+                    bevelWidth = 2.5.dp,
+                    contentPadding = 7.dp,
                     modifier = Modifier
                         .width(panelWidth)
                         .heightIn(max = maxHeight)
@@ -1325,234 +1226,160 @@ fun FurnaceDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Header Row
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(if (furnaceState.isBurning) Color(0xFF3A1E10) else Color(0xFF1F2A3C))
-                                    .border(
-                                        1.dp,
-                                        if (furnaceState.isBurning) Color(0xFFFF7A1A) else Color(0xFF3B4A62),
-                                        RoundedCornerShape(9.dp)
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                IsometricBlockIcon(
-                                    block = if (furnaceState.isBurning) BlockType.FURNACE_LIT else BlockType.FURNACE,
-                                    size = 22.dp
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Furnace",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = Color(0xFFF1F5F9),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (furnaceState.isBurning) "Active Heat • Smelting" else "Place Ore & Fuel",
-                                    fontSize = 9.5.sp,
-                                    color = Color(0xFF94A3B8),
-                                    maxLines = 1
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (furnaceState.isBurning) Color(0xFF4B210B) else Color(0xFF1E293B))
-                                    .border(
-                                        1.dp,
-                                        if (furnaceState.isBurning) Color(0xFFFF7A1A) else Color(0xFF3B4A62),
-                                        RoundedCornerShape(8.dp)
-                                    )
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = if (furnaceState.isBurning) "SMELTING" else "IDLE",
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = 0.5.sp,
-                                    color = if (furnaceState.isBurning) Color(0xFFFCD34D) else Color(0xFF94A3B8),
-                                    maxLines = 1
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(2.dp))
-                            ModernStationCloseButton(
+                            IsometricBlockIcon(
+                                block = if (furnaceState.isBurning) BlockType.FURNACE_LIT else BlockType.FURNACE,
+                                size = 22.dp
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Furnace",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = FontFamily.Monospace,
+                                color = McHeaderText,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = if (furnaceState.isBurning) "LIT" else "IDLE",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = FontFamily.Monospace,
+                                color = if (furnaceState.isBurning) Color(0xFFD95300) else Color(0xFF6A6A6A)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            MinecraftCloseButton(
                                 onClick = onDismiss,
+                                visualSize = 30.dp,
                                 modifier = Modifier.testTag("close_furnace_button")
                             )
                         }
-
-                        Spacer(modifier = Modifier.height(5.dp))
 
                         Column(
                             modifier = Modifier
                                 .weight(1f, fill = false)
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState()),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            // Top Smelting Station Card
-                            ModernSectionCard(
-                                paddingHorizontal = 10.dp,
-                                paddingVertical = 7.dp,
-                                modifier = Modifier.width(gridWidth + 14.dp)
+                            Spacer(modifier = Modifier.height(4.dp))
+
+                            // Classic Furnace Smelting Row
+                            Row(
+                                modifier = Modifier.width(gridWidth),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
-                                    // Ore Input + Ember Flame + Fuel
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
+                                    ItemSlotCell(
+                                        stack = furnaceState.input,
+                                        slotSize = slotSize,
+                                        isSelected = selected == FurnaceSelection(FurnaceSourceType.INPUT),
+                                        onClick = { handleSlotClick(FurnaceSelection(FurnaceSourceType.INPUT)) },
+                                        modifier = Modifier.testTag("furnace_input_slot")
+                                    )
+                                    MinecraftFlameIndicator(
+                                        burnRatio = furnaceState.burnRatio,
+                                        size = if (slotSize < 32.dp) 18.dp else 22.dp
+                                    )
+                                    ItemSlotCell(
+                                        stack = furnaceState.fuel,
+                                        slotSize = slotSize,
+                                        isSelected = selected == FurnaceSelection(FurnaceSourceType.FUEL),
+                                        onClick = { handleSlotClick(FurnaceSelection(FurnaceSourceType.FUEL)) },
+                                        modifier = Modifier.testTag("furnace_fuel_slot")
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.width(if (slotSize < 32.dp) 16.dp else 24.dp))
+
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    MinecraftBlockyArrow(
+                                        progress = furnaceState.cookRatio,
+                                        fillColor = Color.White,
+                                        modifier = Modifier.size(
+                                            width = if (slotSize < 32.dp) 28.dp else 38.dp,
+                                            height = if (slotSize < 32.dp) 18.dp else 22.dp
+                                        )
+                                    )
+                                    if (furnaceState.cookRatio > 0f) {
                                         Text(
-                                            text = "Ore",
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF94A3B8)
-                                        )
-                                        ItemSlotCell(
-                                            stack = furnaceState.input,
-                                            slotSize = slotSize,
-                                            isSelected = selected == FurnaceSelection(FurnaceSourceType.INPUT),
-                                            highlightColor = Color(0xFFFF9E2C),
-                                            onClick = { handleSlotClick(FurnaceSelection(FurnaceSourceType.INPUT)) },
-                                            modifier = Modifier.testTag("furnace_input_slot")
-                                        )
-
-                                        MinecraftFlameIndicator(
-                                            burnRatio = furnaceState.burnRatio,
-                                            size = if (slotSize < 32.dp) 18.dp else 22.dp
-                                        )
-
-                                        ItemSlotCell(
-                                            stack = furnaceState.fuel,
-                                            slotSize = slotSize,
-                                            isSelected = selected == FurnaceSelection(FurnaceSourceType.FUEL),
-                                            highlightColor = Color(0xFFFF9E2C),
-                                            onClick = { handleSlotClick(FurnaceSelection(FurnaceSourceType.FUEL)) },
-                                            modifier = Modifier.testTag("furnace_fuel_slot")
-                                        )
-                                        Text(
-                                            text = "Fuel",
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF94A3B8)
-                                        )
-                                    }
-
-                                    Spacer(modifier = Modifier.width(if (slotSize < 32.dp) 14.dp else 22.dp))
-
-                                    // Progress Gauge Column
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        MinecraftBlockyArrow(
-                                            progress = furnaceState.cookRatio,
-                                            fillColor = Color(0xFFFF8C24),
-                                            modifier = Modifier.size(
-                                                width = if (slotSize < 32.dp) 28.dp else 38.dp,
-                                                height = if (slotSize < 32.dp) 18.dp else 22.dp
-                                            )
-                                        )
-                                        Text(
-                                            text = if (furnaceState.cookRatio > 0f) {
-                                                "${(furnaceState.cookRatio * 100).toInt()}%"
-                                            } else {
-                                                "Ready"
-                                            },
-                                            fontSize = 9.5.sp,
+                                            text = "${(furnaceState.cookRatio * 100).toInt()}%",
+                                            fontSize = 9.sp,
                                             fontWeight = FontWeight.Bold,
                                             fontFamily = FontFamily.Monospace,
-                                            color = if (furnaceState.cookRatio > 0f) Color(0xFFFCD34D) else Color(0xFF64748B)
-                                        )
-                                    }
-
-                                    Spacer(modifier = Modifier.width(if (slotSize < 32.dp) 14.dp else 22.dp))
-
-                                    // Smelted Result Slot
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Text(
-                                            text = "Output",
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF94A3B8)
-                                        )
-                                        ItemSlotCell(
-                                            stack = furnaceState.output,
-                                            slotSize = slotSize + 6.dp,
-                                            isSelected = selected == FurnaceSelection(FurnaceSourceType.OUTPUT) || !furnaceState.output.isEmpty,
-                                            highlightColor = if (selected == FurnaceSelection(FurnaceSourceType.OUTPUT)) {
-                                                Color(0xFF38BDF8)
-                                            } else {
-                                                Color(0xFF34D399)
-                                            },
-                                            backgroundTint = if (!furnaceState.output.isEmpty) Color(0xFF103429) else Color(0xFF131823),
-                                            onClick = { handleSlotClick(FurnaceSelection(FurnaceSourceType.OUTPUT)) },
-                                            modifier = Modifier.testTag("furnace_output_slot")
+                                            color = McHeaderText
                                         )
                                     }
                                 }
+
+                                Spacer(modifier = Modifier.width(if (slotSize < 32.dp) 16.dp else 24.dp))
+
+                                ItemSlotCell(
+                                    stack = furnaceState.output,
+                                    slotSize = slotSize + 6.dp,
+                                    isSelected = !furnaceState.output.isEmpty,
+                                    highlightColor = Color(0xFF55FF55),
+                                    backgroundTint = if (!furnaceState.output.isEmpty) Color(0xFF6B8A68) else McColors.SlotBg,
+                                    onClick = { handleSlotClick(FurnaceSelection(FurnaceSourceType.OUTPUT)) },
+                                    modifier = Modifier.testTag("furnace_output_slot")
+                                )
                             }
 
-                            // Player Backpack + Hotbar Card
-                            ModernSectionCard(paddingHorizontal = 7.dp, paddingVertical = 6.dp) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(gap)
-                                ) {
-                                    for (r in 0 until 3) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                                            for (c in 0 until 9) {
-                                                val idx = r * 9 + c
-                                                val sel = FurnaceSelection(FurnaceSourceType.MAIN, idx)
-                                                ItemSlotCell(
-                                                    stack = mainInventorySlots.getOrElse(idx) { ItemStack.EMPTY },
-                                                    slotSize = slotSize,
-                                                    isSelected = selected == sel,
-                                                    onClick = { handleSlotClick(sel) }
-                                                )
-                                            }
-                                        }
-                                    }
+                            Spacer(modifier = Modifier.height(6.dp))
 
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .width(gridWidth)
-                                            .height(1.dp)
-                                            .background(Color(0xFF2E3B52))
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Inventory",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = FontFamily.Monospace,
+                                color = McHeaderText,
+                                modifier = Modifier
+                                    .width(gridWidth)
+                                    .padding(bottom = 2.dp)
+                            )
 
-                                    Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                                        for (idx in 0 until 9) {
-                                            val sel = FurnaceSelection(FurnaceSourceType.HOTBAR, idx)
+                            Column {
+                                for (r in 0 until 3) {
+                                    Row {
+                                        for (c in 0 until 9) {
+                                            val idx = r * 9 + c
+                                            val sel = FurnaceSelection(FurnaceSourceType.MAIN, idx)
                                             ItemSlotCell(
-                                                stack = hotbarSlots.getOrElse(idx) { ItemStack.EMPTY },
+                                                stack = mainInventorySlots.getOrElse(idx) { ItemStack.EMPTY },
                                                 slotSize = slotSize,
                                                 isSelected = selected == sel,
-                                                slotNumberText = "${idx + 1}",
                                                 onClick = { handleSlotClick(sel) }
                                             )
                                         }
                                     }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            Row {
+                                for (idx in 0 until 9) {
+                                    val sel = FurnaceSelection(FurnaceSourceType.HOTBAR, idx)
+                                    ItemSlotCell(
+                                        stack = hotbarSlots.getOrElse(idx) { ItemStack.EMPTY },
+                                        slotSize = slotSize,
+                                        isSelected = selected == sel,
+                                        slotNumberText = "${idx + 1}",
+                                        onClick = { handleSlotClick(sel) }
+                                    )
                                 }
                             }
                         }

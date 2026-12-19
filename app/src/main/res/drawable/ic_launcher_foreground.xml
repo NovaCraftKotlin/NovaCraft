@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/novacraft_gold_icon"
+        android:drawable="@drawable/novacraft_app_icon"
         android:gravity="center" />
 </layer-list>

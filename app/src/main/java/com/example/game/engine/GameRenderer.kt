@@ -249,7 +249,7 @@ class GameRenderer(
             val cow = mobManager.spawnCowAt(sx, sy, sz, yaw = (player.yaw + 180f) % 360f, world = world)
             if (cow != null) {
                 particleSystem.spawnBlockBreak(sx - 0.5f, sy + 0.35f, sz - 0.5f, BlockType.DIRT)
-                GameSoundEngine.play(GameSound.SPAWN_EGG)
+                GameSoundEngine.playAt(GameSound.SPAWN_EGG, sx, sy + 0.5f, sz, maxDistance = 18f)
                 onBlockPlaced?.invoke()
             }
             return
@@ -264,7 +264,7 @@ class GameRenderer(
 
         // Placement support validation for non-full / 2-tall blocks
         if (block == BlockType.OAK_DOOR) {
-            if (py + 1 >= Chunk.HEIGHT || !world.getBlock(px, py - 1, pz).isSolid) return
+            if (py - 1 < 0 || py + 1 >= Chunk.HEIGHT || !world.getBlock(px, py - 1, pz).isSolid) return
             if (world.getBlock(px, py + 1, pz) != BlockType.AIR) return
         } else if (block == BlockType.REDSTONE || block == BlockType.REPEATER || block == BlockType.PRESSURE_PLATE) {
             if (py - 1 < 0 || !world.getBlock(px, py - 1, pz).isSolid) return
@@ -463,7 +463,7 @@ class GameRenderer(
             rayOutScratch[3] = dirX
             rayOutScratch[4] = dirY
             rayOutScratch[5] = dirZ
-            return rayOutScratch
+            return rayOutScratch.copyOf()
         }
     }
 

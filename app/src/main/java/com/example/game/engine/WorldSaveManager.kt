@@ -38,6 +38,7 @@ object WorldSaveManager {
 
     private const val WORLDS_DIR = "worlds"
     private const val INDEX_FILE = "worlds_index.json"
+    private val indexLock = Any()
 
     private fun getWorldsFolder(context: Context): File {
         val dir = File(context.filesDir, WORLDS_DIR)
@@ -118,7 +119,7 @@ object WorldSaveManager {
             }
             array.put(obj)
         }
-        indexFile.writeText(array.toString())
+        NovaCraftStorage.atomicWriteText(indexFile, array.toString())
     }
 
     /**
@@ -162,10 +163,12 @@ object WorldSaveManager {
 
         saveWorldData(context, initialData)
 
-        val existing = listWorldsRaw(context).toMutableList()
-        existing.removeAll { it.id == id }
-        existing.add(0, meta)
-        updateIndex(context, existing)
+        synchronized(indexLock) {
+            val existing = listWorldsRaw(context).toMutableList()
+            existing.removeAll { it.id == id }
+            existing.add(0, meta)
+            updateIndex(context, existing)
+        }
 
         return initialData
     }
@@ -249,7 +252,11 @@ object WorldSaveManager {
                 val keys = deltasObj.keys()
                 while (keys.hasNext()) {
                     val key = keys.next()
-                    deltas[key] = deltasObj.getInt(key).toByte()
+                    try {
+                        deltas[key] = deltasObj.getInt(key).toByte()
+                    } catch (_: Exception) {
+                        // Skip single corrupt delta key without losing the entire world
+                    }
                 }
             }
 
@@ -259,11 +266,14 @@ object WorldSaveManager {
                 val keys = chestsObj.keys()
                 while (keys.hasNext()) {
                     val key = keys.next()
-                    val arr = chestsObj.optJSONArray(key) ?: continue
-                    val slots = MutableList(BlockContainerManager.CHEST_SLOT_COUNT) { idx ->
-                        if (idx < arr.length()) decodeItemStack(arr.optString(idx, "")) else ItemStack.EMPTY
+                    try {
+                        val arr = chestsObj.optJSONArray(key) ?: continue
+                        val slots = MutableList(BlockContainerManager.CHEST_SLOT_COUNT) { idx ->
+                            if (idx < arr.length()) decodeItemStack(arr.optString(idx, "")) else ItemStack.EMPTY
+                        }
+                        chestsMap[key] = slots
+                    } catch (_: Exception) {
                     }
-                    chestsMap[key] = slots
                 }
             }
 
@@ -273,15 +283,18 @@ object WorldSaveManager {
                 val keys = furnacesObj.keys()
                 while (keys.hasNext()) {
                     val key = keys.next()
-                    val fObj = furnacesObj.optJSONObject(key) ?: continue
-                    furnacesMap[key] = FurnaceState(
-                        input = decodeItemStack(fObj.optString("input", "")),
-                        fuel = decodeItemStack(fObj.optString("fuel", "")),
-                        output = decodeItemStack(fObj.optString("output", "")),
-                        burnTimeSec = fObj.optDouble("burn", 0.0).toFloat(),
-                        maxBurnTimeSec = fObj.optDouble("maxBurn", 0.0).toFloat(),
-                        cookProgressSec = fObj.optDouble("cook", 0.0).toFloat()
-                    )
+                    try {
+                        val fObj = furnacesObj.optJSONObject(key) ?: continue
+                        furnacesMap[key] = FurnaceState(
+                            input = decodeItemStack(fObj.optString("input", "")),
+                            fuel = decodeItemStack(fObj.optString("fuel", "")),
+                            output = decodeItemStack(fObj.optString("output", "")),
+                            burnTimeSec = fObj.optDouble("burn", 0.0).toFloat(),
+                            maxBurnTimeSec = fObj.optDouble("maxBurn", 0.0).toFloat(),
+                            cookProgressSec = fObj.optDouble("cook", 0.0).toFloat()
+                        )
+                    } catch (_: Exception) {
+                    }
                 }
             }
 
@@ -402,13 +415,15 @@ object WorldSaveManager {
             }
             root.put("furnaces", furnacesObj)
 
-            saveFile.writeText(root.toString())
+            NovaCraftStorage.atomicWriteText(saveFile, root.toString())
 
-            // Update index
-            val existing = listWorldsRaw(context).toMutableList()
-            existing.removeAll { it.id == updatedMeta.id }
-            existing.add(0, updatedMeta)
-            updateIndex(context, existing)
+            // Update index safely across threads
+            synchronized(indexLock) {
+                val existing = listWorldsRaw(context).toMutableList()
+                existing.removeAll { it.id == updatedMeta.id }
+                existing.add(0, updatedMeta)
+                updateIndex(context, existing)
+            }
 
             // Mirror save into games/novacraft/worlds/<WorldName> when permitted
             NovaCraftStorage.syncSingleWorldToExternal(context, data.copy(metadata = updatedMeta))
@@ -425,9 +440,11 @@ object WorldSaveManager {
         val saveFile = File(folder, "$worldId.json")
         if (saveFile.exists()) saveFile.delete()
 
-        val existing = listWorldsRaw(context).toMutableList()
-        existing.removeAll { it.id == worldId }
-        updateIndex(context, existing)
+        synchronized(indexLock) {
+            val existing = listWorldsRaw(context).toMutableList()
+            existing.removeAll { it.id == worldId }
+            updateIndex(context, existing)
+        }
 
         NovaCraftStorage.deleteExternalWorld(context, worldId)
     }

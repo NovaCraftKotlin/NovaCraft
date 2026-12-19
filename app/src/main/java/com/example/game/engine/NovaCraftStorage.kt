@@ -23,13 +23,12 @@ data class StorageSyncStatus(
 )
 
 /**
- * External `games/novacraft` storage manager for NovaCraft 1.1.3+.
- * - Checks/requests file permission on first open.
- * - Looks for the device's `games` folder on external storage; when it exists, creates `novacraft/`.
+ * External `games/novacraft` storage manager for NovaCraft 1.2.0+.
+ * - Uses atomic temp-file writes to prevent truncated/corrupt world and skin files.
+ * - Never deletes external skin backups during sync or re-entrant profile updates;
+ *   external skin removal only happens on explicit user reset (`clearExternalSkin = true`).
  * - Places a `.nomedia` file inside `novacraft/` so the phone Gallery never scans internal assets.
- * - Syncs worlds into `games/novacraft/worlds/<WorldName>/` (with `world.json` and `worlds_list.txt`).
- * - Stores custom skins strictly as Base64-encoded `.txt` files (`games/novacraft/skins/`),
- *   never as `.png` files, preventing textures from flooding the device photo gallery.
+ * - Syncs worlds into `games/novacraft/worlds/<WorldName>/` and skins strictly as Base64 `.txt`.
  */
 object NovaCraftStorage {
 
@@ -45,6 +44,47 @@ object NovaCraftStorage {
     const val PROFILE_TXT = "profile.txt"
     const val INTERNAL_SKIN_TXT = "custom_player_skin.txt"
     private const val SKIN_TXT_HEADER = "NOVACRAFT_SKIN_TXT_V1"
+
+    /**
+     * Writes UTF-8 text atomically via a sibling `.tmp` file followed by rename/fallback copy
+     * so crashes or low-memory kills never leave half-written saves or skin files behind.
+     */
+    fun atomicWriteText(target: File, content: String): Boolean {
+        return try {
+            target.parentFile?.let { parent ->
+                if (!parent.exists()) parent.mkdirs()
+            }
+            val tmp = File(target.parentFile, "${target.name}.tmp")
+            tmp.writeText(content)
+            if (target.exists() && !tmp.renameTo(target)) {
+                // On some filesystems renameTo fails if destination exists
+                target.writeText(content)
+                tmp.delete()
+            } else if (!target.exists() && !tmp.renameTo(target)) {
+                target.writeText(content)
+                tmp.delete()
+            }
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * App-specific external skins directory (`Android/data/<pkg>/files/skins`),
+     * which requires no runtime permission and survives cache clears.
+     */
+    fun appExternalSkinsDir(context: Context): File? {
+        return try {
+            context.getExternalFilesDir(SKINS_SUBDIR)?.apply {
+                if (!exists()) mkdirs()
+                val nomedia = File(this, ".nomedia")
+                if (!nomedia.exists()) nomedia.createNewFile()
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
 
     fun hasStoragePermission(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -112,8 +152,7 @@ object NovaCraftStorage {
     }
 
     /**
-     * Ensures `novacraft/` exists inside an already-existing `games/` folder, along with `.nomedia`,
-     * `worlds/`, and `skins/` subdirectories. Returns null if `games` does not exist or cannot be written.
+     * Ensures `novacraft/` exists inside `games/` (optionally creating `games/` if missing).
      */
     fun ensureNovacraftFolderIfGamesExists(
         externalRoot: File? = externalStorageRoot(),
@@ -179,7 +218,7 @@ object NovaCraftStorage {
 
     /**
      * Performs full bidirectional sync between internal app storage and `games/novacraft`
-     * when storage permission is granted and `games/` exists.
+     * when storage permission is granted.
      */
     fun syncAllIfPermitted(
         context: Context,
@@ -195,6 +234,24 @@ object NovaCraftStorage {
         syncWorldsWithFolder(context, File(novaDir, WORLDS_SUBDIR))
         syncSkinsWithFolder(context, File(novaDir, SKINS_SUBDIR))
         return getStatus(context, externalRoot)
+    }
+
+    /**
+     * Attempts to read `active_skin.txt` from `games/novacraft/skins/` when permitted.
+     */
+    fun readExternalActiveSkinText(
+        context: Context,
+        externalRoot: File? = externalStorageRoot()
+    ): String? {
+        if (!hasStoragePermission(context)) return null
+        val gamesDir = findExistingGamesFolder(externalRoot) ?: return null
+        val activeFile = File(File(File(gamesDir, NOVACRAFT_DIR), SKINS_SUBDIR), ACTIVE_SKIN_TXT)
+        if (!activeFile.exists() || !activeFile.isFile) return null
+        return try {
+            activeFile.readText().takeIf { decodeSkinTextToPngBytes(it) != null }
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     /**
@@ -220,8 +277,9 @@ object NovaCraftStorage {
         val internalFile = File(File(context.filesDir, "worlds"), "${worldData.metadata.id}.json")
         if (internalFile.exists()) {
             try {
-                File(worldFolder, "world.json").writeText(internalFile.readText())
-                File(worldFolder, "world_info.txt").writeText(
+                atomicWriteText(File(worldFolder, "world.json"), internalFile.readText())
+                atomicWriteText(
+                    File(worldFolder, "world_info.txt"),
                     buildWorldInfoText(worldData.metadata)
                 )
             } catch (_: Throwable) {
@@ -243,13 +301,28 @@ object NovaCraftStorage {
         writeWorldsSummaryTxt(extWorldsDir, WorldSaveManager.listWorlds(context))
     }
 
+    /**
+     * Pushes player profile and active custom skin to `games/novacraft/skins/` when permitted.
+     * Creates `games/novacraft/` if missing when explicitly exporting a custom skin.
+     * Only deletes `active_skin.txt` when `clearExternalSkin = true`.
+     */
     fun syncProfileAndSkinToExternal(
         context: Context,
-        externalRoot: File? = externalStorageRoot()
+        externalRoot: File? = externalStorageRoot(),
+        clearExternalSkin: Boolean = false,
+        createGamesIfMissing: Boolean = false
     ) {
         if (!hasStoragePermission(context)) return
-        val novaDir = ensureNovacraftFolderIfGamesExists(externalRoot) ?: return
-        syncSkinsWithFolder(context, File(novaDir, SKINS_SUBDIR), exportOnly = true)
+        val novaDir = ensureNovacraftFolderIfGamesExists(
+            externalRoot = externalRoot,
+            createGamesIfMissing = createGamesIfMissing
+        ) ?: return
+        syncSkinsWithFolder(
+            context = context,
+            extSkinsDir = File(novaDir, SKINS_SUBDIR),
+            exportOnly = true,
+            clearExternalSkin = clearExternalSkin
+        )
     }
 
     internal fun syncWorldsWithFolder(context: Context, extWorldsDir: File) {
@@ -282,7 +355,7 @@ object NovaCraftStorage {
                 val existingInternal = internalById[id]
                 val internalSaveFile = File(internalWorldsDir, "$id.json")
                 if (existingInternal == null || !internalSaveFile.exists() || lastPlayed > existingInternal.lastPlayed) {
-                    internalSaveFile.writeText(raw)
+                    atomicWriteText(internalSaveFile, raw)
                     internalById[id] = WorldMetadata(
                         id = id,
                         name = name,
@@ -303,17 +376,15 @@ object NovaCraftStorage {
 
         // 2. Mirror all internal worlds cleanly into `games/novacraft/worlds/<WorldName>/`
         val allWorlds = WorldSaveManager.listWorlds(context)
-        val keepFolders = mutableSetOf<String>()
         for (meta in allWorlds) {
             val folderName = uniqueWorldFolderName(meta, allWorlds)
-            keepFolders.add(folderName)
             val worldFolder = File(extWorldsDir, folderName)
             if (!worldFolder.exists()) worldFolder.mkdirs()
             val internalSaveFile = File(internalWorldsDir, "${meta.id}.json")
             if (internalSaveFile.exists()) {
                 try {
-                    File(worldFolder, "world.json").writeText(internalSaveFile.readText())
-                    File(worldFolder, "world_info.txt").writeText(buildWorldInfoText(meta))
+                    atomicWriteText(File(worldFolder, "world.json"), internalSaveFile.readText())
+                    atomicWriteText(File(worldFolder, "world_info.txt"), buildWorldInfoText(meta))
                 } catch (_: Throwable) {
                 }
             }
@@ -324,7 +395,8 @@ object NovaCraftStorage {
     internal fun syncSkinsWithFolder(
         context: Context,
         extSkinsDir: File,
-        exportOnly: Boolean = false
+        exportOnly: Boolean = false,
+        clearExternalSkin: Boolean = false
     ) {
         if (!extSkinsDir.exists()) extSkinsDir.mkdirs()
         // Delete any stray PNG images so the phone gallery stays clean
@@ -338,65 +410,87 @@ object NovaCraftStorage {
         val extActiveSkinTxt = File(extSkinsDir, ACTIVE_SKIN_TXT)
         val extProfileTxt = File(extSkinsDir, PROFILE_TXT)
 
-        val prefs = context.getSharedPreferences("novacraft_profile", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(PlayerProfileManager.PREFS_NAME, Context.MODE_PRIVATE)
         var currentName = PlayerProfileManager.sanitizeName(
-            prefs.getString("player_name", PlayerProfileManager.DEFAULT_PLAYER_NAME)
+            prefs.getString(PlayerProfileManager.KEY_PLAYER_NAME, PlayerProfileManager.DEFAULT_PLAYER_NAME)
                 ?: PlayerProfileManager.DEFAULT_PLAYER_NAME
         )
 
         if (!exportOnly) {
-            // Restore player name from external profile.txt if internal is still default
+            // Restore player name directly into prefs WITHOUT re-entering syncSkinsWithFolder
+            // (fixes 1.1.x bug where savePlayerName triggered exportOnly and deleted active_skin.txt!)
             if (currentName == PlayerProfileManager.DEFAULT_PLAYER_NAME && extProfileTxt.exists()) {
-                val extName = parseProfileTxtName(extProfileTxt.readText())
+                val extName = try {
+                    parseProfileTxtName(extProfileTxt.readText())
+                } catch (_: Throwable) {
+                    null
+                }
                 if (extName != null && extName != PlayerProfileManager.DEFAULT_PLAYER_NAME) {
-                    currentName = PlayerProfileManager.savePlayerName(context, extName)
+                    currentName = extName
+                    prefs.edit().putString(PlayerProfileManager.KEY_PLAYER_NAME, currentName).apply()
                 }
             }
-            // Restore custom skin `.txt` from external folder if internal has no custom skin yet
-            if (!internalSkinTxt.exists() && extActiveSkinTxt.exists()) {
+
+            // Restore custom skin `.txt` from external folder if internal has no valid custom skin yet
+            val internalValid = internalSkinTxt.exists() && try {
+                decodeSkinTextToPngBytes(internalSkinTxt.readText()) != null
+            } catch (_: Throwable) {
+                false
+            }
+            if (!internalValid && extActiveSkinTxt.exists()) {
                 val txtContent = try {
                     extActiveSkinTxt.readText()
                 } catch (_: Throwable) {
                     null
                 }
                 if (txtContent != null && decodeSkinTextToPngBytes(txtContent) != null) {
-                    try {
-                        internalSkinTxt.writeText(txtContent)
-                    } catch (_: Throwable) {
-                    }
+                    atomicWriteText(internalSkinTxt, txtContent)
+                    PlayerProfileManager.mirrorSkinTextToBackups(context, txtContent)
                 }
             }
         }
 
-        // Write profile metadata as `.txt`
+        // Resolve valid skin text from primary file or SharedPrefs backup before deciding to export
         val safePlayerFilePrefix = sanitizeFileName(currentName)
-        val hasCustomSkin = internalSkinTxt.exists()
-        try {
-            extProfileTxt.writeText(
-                buildString {
-                    appendLine("NOVACRAFT_PROFILE_V1")
-                    appendLine("playerName=$currentName")
-                    appendLine("skinMode=${if (hasCustomSkin) "custom_txt" else "default_steve"}")
-                    appendLine("updatedAt=${System.currentTimeMillis()}")
+        val activeEncoded = if (clearExternalSkin) {
+            null
+        } else {
+            val fromInternal = internalSkinTxt.takeIf { it.exists() }?.let { file ->
+                try {
+                    file.readText().takeIf { decodeSkinTextToPngBytes(it) != null }
+                } catch (_: Throwable) {
+                    null
                 }
-            )
-        } catch (_: Throwable) {
+            }
+            fromInternal ?: prefs.getString(PlayerProfileManager.KEY_CUSTOM_SKIN_B64, null)
+                ?.takeIf { decodeSkinTextToPngBytes(it) != null }
         }
 
-        if (hasCustomSkin) {
-            try {
-                val encoded = internalSkinTxt.readText()
-                if (decodeSkinTextToPngBytes(encoded) != null) {
-                    extActiveSkinTxt.writeText(encoded)
-                    File(extSkinsDir, "${safePlayerFilePrefix}_skin.txt").writeText(encoded)
-                }
-            } catch (_: Throwable) {
+        val hasCustomSkin = activeEncoded != null
+        atomicWriteText(
+            extProfileTxt,
+            buildString {
+                appendLine("NOVACRAFT_PROFILE_V1")
+                appendLine("playerName=$currentName")
+                appendLine("skinMode=${if (hasCustomSkin) "custom_txt" else "default_steve"}")
+                appendLine("updatedAt=${System.currentTimeMillis()}")
             }
-        } else {
+        )
+
+        if (activeEncoded != null) {
+            atomicWriteText(extActiveSkinTxt, activeEncoded)
+            atomicWriteText(File(extSkinsDir, "${safePlayerFilePrefix}_skin.txt"), activeEncoded)
+        } else if (clearExternalSkin) {
             if (extActiveSkinTxt.exists()) {
                 extActiveSkinTxt.delete()
             }
+            val namedFile = File(extSkinsDir, "${safePlayerFilePrefix}_skin.txt")
+            if (namedFile.exists()) {
+                namedFile.delete()
+            }
         }
+        // NOTE: If !clearExternalSkin and activeEncoded == null, NEVER delete an existing
+        // external active_skin.txt so reinstalls or transient read errors cannot wipe user skins.
     }
 
     /**
@@ -475,17 +569,14 @@ object NovaCraftStorage {
     }
 
     private fun writeWorldsSummaryTxt(extWorldsDir: File, worlds: List<WorldMetadata>) {
-        try {
-            val summary = buildString {
-                appendLine("NOVACRAFT WORLDS (${worlds.size})")
-                appendLine("========================")
-                for (w in worlds.sortedByDescending { it.lastPlayed }) {
-                    appendLine("- ${w.name} | type=${w.type} | seed=${w.seed} | id=${w.id}")
-                }
+        val summary = buildString {
+            appendLine("NOVACRAFT WORLDS (${worlds.size})")
+            appendLine("========================")
+            for (w in worlds.sortedByDescending { it.lastPlayed }) {
+                appendLine("- ${w.name} | type=${w.type} | seed=${w.seed} | id=${w.id}")
             }
-            File(extWorldsDir, "worlds_list.txt").writeText(summary)
-        } catch (_: Throwable) {
         }
+        atomicWriteText(File(extWorldsDir, "worlds_list.txt"), summary)
     }
 
     private fun buildWorldInfoText(meta: WorldMetadata): String {
@@ -522,7 +613,7 @@ object NovaCraftStorage {
             }
             array.put(obj)
         }
-        File(internalWorldsDir, "worlds_index.json").writeText(array.toString())
+        atomicWriteText(File(internalWorldsDir, "worlds_index.json"), array.toString())
     }
 
     // Pure Kotlin RFC-4648 Base64 codec (works cleanly on Android API 24+ and JVM tests)

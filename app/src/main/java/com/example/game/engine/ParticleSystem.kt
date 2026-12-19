@@ -168,12 +168,15 @@ class ParticleSystem {
             val nextY = p.y + p.vy * dt
             val nextZ = p.z + p.vz * dt
 
-            val blockBelow = world.getBlock(nextX.toInt(), nextY.toInt(), nextZ.toInt())
+            val bx = kotlin.math.floor(nextX.toDouble()).toInt()
+            val by = kotlin.math.floor(nextY.toDouble()).toInt()
+            val bz = kotlin.math.floor(nextZ.toDouble()).toInt()
+            val blockBelow = if (by >= 0) world.getBlock(bx, by, bz) else BlockType.AIR
             if (blockBelow != BlockType.AIR && !blockBelow.isFluid && p.vy < 0) {
                 p.vy = -p.vy * 0.3f // Slight bounce
                 p.vx *= 0.6f
                 p.vz *= 0.6f
-                p.y = nextY.toInt() + 1.0f + PARTICLE_SIZE // Rest above block
+                p.y = by + 1.0f + PARTICLE_SIZE // Rest above block
             } else {
                 p.x = nextX
                 p.y = nextY

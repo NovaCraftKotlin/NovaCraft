@@ -76,19 +76,22 @@ class Player(
         val desiredMoveX = (fwdX * inputForward + rgtX * inputRight) * speed
         val desiredMoveZ = (fwdZ * inputForward + rgtZ * inputRight) * speed
 
+        val accelFactor = (12f * dt).coerceIn(0f, 1f)
+        val hasMoveInput = (inputForward * inputForward + inputRight * inputRight) > 0.01f
+
         if (isFlying) {
-            velX += (desiredMoveX - velX) * 12f * dt
-            velZ += (desiredMoveZ - velZ) * 12f * dt
+            velX += (desiredMoveX - velX) * accelFactor
+            velZ += (desiredMoveZ - velZ) * accelFactor
             val desiredMoveY = if (inputJump) speed else 0f
-            velY += (desiredMoveY - velY) * 12f * dt
+            velY += (desiredMoveY - velY) * accelFactor
 
             posX += velX * dt
             posY += velY * dt
             posZ += velZ * dt
         } else {
             // Walking physics
-            velX += (desiredMoveX - velX) * 12f * dt
-            velZ += (desiredMoveZ - velZ) * 12f * dt
+            velX += (desiredMoveX - velX) * accelFactor
+            velZ += (desiredMoveZ - velZ) * accelFactor
 
             // Gravity
             velY -= 22f * dt
@@ -105,9 +108,9 @@ class Player(
             if (!hasCollision(newX, posY, posZ, world)) {
                 posX = newX
             } else {
-                // Auto-jump up 1 block if obstacle is 1 block high and head clearance is free
+                // Auto-jump up 1 block if player is actively pushing into a 1-block ledge
                 val stepY = posY + 1.15f
-                if (autoJumpEnabled && isOnGround && (velX * velX > 0.04f) && !hasCollision(posX, stepY, posZ, world) && !hasCollision(newX, stepY, posZ, world)) {
+                if (autoJumpEnabled && isOnGround && hasMoveInput && !hasCollision(posX, stepY, posZ, world) && !hasCollision(newX, stepY, posZ, world)) {
                     velY = 7.4f
                     isOnGround = false
                 } else {
@@ -121,7 +124,7 @@ class Player(
                 posZ = newZ
             } else {
                 val stepY = posY + 1.15f
-                if (autoJumpEnabled && isOnGround && (velZ * velZ > 0.04f) && !hasCollision(posX, stepY, posZ, world) && !hasCollision(posX, stepY, newZ, world)) {
+                if (autoJumpEnabled && isOnGround && hasMoveInput && !hasCollision(posX, stepY, posZ, world) && !hasCollision(posX, stepY, newZ, world)) {
                     velY = 7.4f
                     isOnGround = false
                 } else {
@@ -138,6 +141,15 @@ class Player(
                 if (velY < 0f) {
                     isOnGround = true
                 }
+                velY = 0f
+            }
+
+            // Void-fall safety rescue so the player can never fall forever below bedrock
+            if (posY < -20f) {
+                val bx = kotlin.math.floor(posX.toDouble()).toInt()
+                val bz = kotlin.math.floor(posZ.toDouble()).toInt()
+                val safeY = world.getTopSolidBlockY(bx, bz)
+                posY = (if (safeY > 0) safeY + 2 else 36).toFloat()
                 velY = 0f
             }
         }

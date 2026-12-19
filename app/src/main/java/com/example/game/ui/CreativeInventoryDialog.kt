@@ -3,12 +3,10 @@ package com.example.game.ui
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -29,8 +27,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -52,12 +48,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
@@ -91,7 +85,7 @@ enum class CreativeGroup(val label: String, val iconBlock: BlockType) {
     NATURE("Natural Blocks", BlockType.GRASS),
     ITEMS("Tools & Redstone", BlockType.DIAMOND_SWORD),
     SEARCH("Search Items", BlockType.GLASS),
-    INVENTORY("Inventory & Craft", BlockType.CHEST)
+    INVENTORY("Inventory", BlockType.CHEST)
 }
 
 sealed class InventorySlotRef {
@@ -107,10 +101,8 @@ private data class DragSession(
 )
 
 /**
- * NovaCraft Inventory & Creative Catalog Screen:
- * - Protruding category tabs for Construction, Nature, Items, Search, and Modern 3D Inventory Chest
- * - Redesigned modern dark-slate Inventory tab with interactive 3D rotatable character studio,
- *   sleek 2x2 Quick Crafting, 3x9 Backpack, and 9-slot Hotbar
+ * Authentic classic Minecraft #C6C6C6 beveled Creative & Survival Inventory GUI.
+ * All 5 tabs (including the Chest / Inventory tab) share one unified classic Minecraft aesthetic.
  */
 @Composable
 fun CreativeInventoryDialog(
@@ -149,12 +141,18 @@ fun CreativeInventoryDialog(
         if (leftover.all { it.isEmpty }) return
         val nextHotbar = latestHotbar.toMutableList()
         val nextMain = latestMain.toMutableList()
-        for (stack in leftover) {
+        val remaining = MutableList(4) { ItemStack.EMPTY }
+        for (i in leftover.indices) {
+            val stack = leftover[i]
             if (!stack.isEmpty) {
-                InventoryHelper.addStack(nextHotbar, nextMain, stack)
+                if (InventoryHelper.canFitStack(nextHotbar, nextMain, stack)) {
+                    InventoryHelper.addStack(nextHotbar, nextMain, stack)
+                } else {
+                    remaining[i] = stack
+                }
             }
         }
-        craftSlots = List(4) { ItemStack.EMPTY }
+        craftSlots = remaining
         latestUpdateInventory(nextHotbar, nextMain)
     }
 
@@ -215,7 +213,8 @@ fun CreativeInventoryDialog(
             (toStack.isEmpty || (toStack.type == fromStack.type && toStack.count < toStack.type.maxStackSize))
 
         if (wantSingle) {
-            val added = if (toStack.isEmpty) ItemStack(fromStack.type, 1) else toStack.copy(count = toStack.count + 1)
+            val dur = if (fromStack.type.maxDurability > 0) fromStack.durability else 0
+            val added = if (toStack.isEmpty) ItemStack(fromStack.type, 1, dur) else toStack.copy(count = toStack.count + 1)
             writeSlot(toRef, added)
             val rem = fromStack.count - 1
             writeSlot(fromRef, if (rem <= 0) ItemStack.EMPTY else fromStack.copy(count = rem))
@@ -238,7 +237,9 @@ fun CreativeInventoryDialog(
         val recipe = matched2x2Recipe ?: return
         val nextHotbar = hotbarSlots.toMutableList()
         val nextMain = mainInventorySlots.toMutableList()
-        if (!InventoryHelper.addStack(nextHotbar, nextMain, recipe.result.copy())) return
+        // Prevent partial fit from discarding ingredients
+        if (!InventoryHelper.canFitStack(nextHotbar, nextMain, recipe.result)) return
+        InventoryHelper.addStack(nextHotbar, nextMain, recipe.result.copy())
 
         val nextCraft = craftSlots.map { stack ->
             if (stack.isEmpty) ItemStack.EMPTY
@@ -329,7 +330,6 @@ fun CreativeInventoryDialog(
                 contentAlignment = Alignment.Center
             ) {
                 val tabHeight = (maxHeight * 0.125f).coerceIn(36.dp, 50.dp)
-                // Size slots to fill available width/height generously so the 9-column grid fills the GUI cleanly
                 val catalogAndHotbarAvail = (maxHeight - tabHeight - 96.dp).coerceAtLeast(110.dp)
                 val slotByWidth = ((maxWidth - 44.dp) / 10.3f).coerceAtLeast(24.dp)
                 val slotByHeight = (catalogAndHotbarAvail / 3.45f).coerceAtLeast(28.dp)
@@ -345,9 +345,7 @@ fun CreativeInventoryDialog(
                         .testTag("creative_inventory_dialog"),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // ==================================================
-                    // 1. TOP MINECRAFT PROTRUDING CATEGORY TABS
-                    // ==================================================
+                    // 1. Classic protruding Minecraft top tabs
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -369,9 +367,9 @@ fun CreativeInventoryDialog(
                                 onClick = {
                                     if (selectedGroup == CreativeGroup.INVENTORY) {
                                         flushCraftSlotsToInventory()
-                                        slotRects.keys.filterIsInstance<InventorySlotRef.Main>().forEach { slotRects.remove(it) }
-                                        slotRects.keys.filterIsInstance<InventorySlotRef.Craft2x2>().forEach { slotRects.remove(it) }
                                     }
+                                    slotRects.keys.filterIsInstance<InventorySlotRef.Main>().forEach { slotRects.remove(it) }
+                                    slotRects.keys.filterIsInstance<InventorySlotRef.Craft2x2>().forEach { slotRects.remove(it) }
                                     selectedGroup = group
                                     pendingSwapSource = null
                                 },
@@ -383,7 +381,6 @@ fun CreativeInventoryDialog(
 
                         Spacer(modifier = Modifier.width(6.dp))
 
-                        // Rightmost classic Survival/Personal Inventory tab
                         MinecraftTopTab(
                             group = CreativeGroup.INVENTORY,
                             selected = selectedGroup == CreativeGroup.INVENTORY,
@@ -398,13 +395,12 @@ fun CreativeInventoryDialog(
                         )
                     }
 
-                    val isModernChestTab = selectedGroup == CreativeGroup.INVENTORY
-
-                    // ==================================================
-                    // 2. INVENTORY WINDOW (MODERN DARK STUDIO FOR CHEST TAB, CLASSIC STONE FOR CATALOG)
-                    // ==================================================
-                    InventoryWindowShell(
-                        modernMode = isModernChestTab,
+                    // 2. Unified classic Minecraft #C6C6C6 beveled stone panel for ALL tabs
+                    MinecraftBeveledPanel(
+                        darkTheme = false,
+                        borderWidth = 2.dp,
+                        bevelWidth = 2.5.dp,
+                        contentPadding = 6.dp,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
@@ -413,89 +409,50 @@ fun CreativeInventoryDialog(
                             modifier = Modifier.fillMaxSize(),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            // Top Title / Search & Close Strip
+                            // Classic Header / Search & Close Strip
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                if (isModernChestTab) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(8.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(0xFF34D399))
-                                        )
-                                        Text(
-                                            text = selectedGroup.label,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = Color(0xFFF1F5F9),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(Color(0xFF1F2A3C))
-                                                .border(1.dp, Color(0xFF334155), RoundedCornerShape(6.dp))
-                                                .padding(horizontal = 7.dp, vertical = 2.dp)
-                                        ) {
-                                            Text(
-                                                text = "3D STUDIO",
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                letterSpacing = 0.6.sp,
-                                                color = Color(0xFF38BDF8),
-                                                maxLines = 1
-                                            )
-                                        }
-                                    }
+                                Text(
+                                    text = selectedGroup.label,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = Color(0xFF404040),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 170.dp)
+                                )
 
-                                    // Modern 1x / Stack Pill Toggle
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                if (selectedGroup == CreativeGroup.INVENTORY) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                    // Classic Minecraft stone toggle button for 1x / Stack placement
                                     Box(
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
-                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(McColors.OuterBorder)
+                                            .padding(1.5.dp)
                                             .background(
-                                                if (placeSingleMode) Color(0xFF059669) else Color(0xFF1E293B)
-                                            )
-                                            .border(
-                                                1.dp,
-                                                if (placeSingleMode) Color(0xFF34D399) else Color(0xFF3B4A62),
-                                                RoundedCornerShape(8.dp)
+                                                if (placeSingleMode) McColors.GreenBase else McColors.StoneBtnBase
                                             )
                                             .clickable { placeSingleMode = !placeSingleMode }
-                                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
                                             .testTag("inventory_single_mode_toggle"),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             text = if (placeSingleMode) "Place: 1x" else "Place: Stack",
-                                            fontSize = 10.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Black,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = if (placeSingleMode) Color.White else McColors.TextDark,
                                             maxLines = 1
                                         )
                                     }
                                 } else {
-                                    Text(
-                                        text = selectedGroup.label,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Black,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = Color(0xFF3F3F3F),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.widthIn(max = 160.dp)
-                                    )
-
-                                    Spacer(modifier = Modifier.width(8.dp))
-
                                     MinecraftInsetBox(
                                         backgroundColor = McColors.DarkInsetBg,
                                         bevelWidth = 1.5.dp,
@@ -574,47 +531,43 @@ fun CreativeInventoryDialog(
 
                             // Main Workspace Area
                             if (selectedGroup == CreativeGroup.INVENTORY) {
-                                // ----------------------------------------------
-                                // MODERN REDESIGNED CHEST INVENTORY TAB
-                                // Left: Interactive 3D Character Studio Card
-                                // Right: Modern 2x2 Quick Crafting + 3x9 Backpack
-                                // ----------------------------------------------
+                                // Authentic classic Survival Inventory layout:
+                                // Top: Black Character Box (left) + 2x2 Crafting -> Result (right)
+                                // Bottom: 3x9 Backpack Grid
                                 BoxWithConstraints(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxWidth()
                                 ) {
-                                    val isWideModern = maxWidth >= 460.dp
+                                    val isWide = maxWidth >= 460.dp
                                     val compactInv = maxHeight < 210.dp
 
-                                    if (isWideModern) {
-                                        val charCardWidth = (maxWidth * 0.30f).coerceIn(124.dp, 196.dp)
-                                        val rightAvailWidth = (maxWidth - charCardWidth - 26.dp).coerceAtLeast(210.dp)
-                                        val invSlotByW = (rightAvailWidth / 9.4f).coerceAtLeast(22.dp)
-                                        val invSlotByH = ((maxHeight - 44.dp) / 5.2f).coerceAtLeast(22.dp)
+                                    if (isWide) {
+                                        val charBoxWidth = (maxWidth * 0.28f).coerceIn(112.dp, 180.dp)
+                                        val rightAvailWidth = (maxWidth - charBoxWidth - 18.dp).coerceAtLeast(210.dp)
+                                        val invSlotByW = (rightAvailWidth / 9.2f).coerceAtLeast(22.dp)
+                                        val invSlotByH = ((maxHeight - 28.dp) / 5.1f).coerceAtLeast(22.dp)
                                         val invSlotSize = min(invSlotByW, invSlotByH).coerceAtMost(46.dp)
                                         val craftSlotSize = (invSlotSize * 0.94f).coerceIn(24.dp, 42.dp)
-                                        val modelH = (maxHeight - 62.dp).coerceIn(88.dp, 200.dp)
-                                        val modelW = (charCardWidth - 16.dp).coerceIn(78.dp, 148.dp)
+                                        val modelH = (maxHeight - 48.dp).coerceIn(88.dp, 196.dp)
+                                        val modelW = (charBoxWidth - 14.dp).coerceIn(72.dp, 140.dp)
 
                                         Row(
                                             modifier = Modifier.fillMaxSize(),
                                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            // Left Hero Card: 3D Rotatable Character Studio
-                                            ModernCharacterStudioCard(
+                                            ClassicInventoryCharacterBox(
                                                 playerName = playerName,
                                                 skinBitmap = skinBitmap,
                                                 skinRevision = skinRevision,
                                                 modelWidth = modelW,
                                                 modelHeight = modelH,
                                                 modifier = Modifier
-                                                    .width(charCardWidth)
+                                                    .width(charBoxWidth)
                                                     .fillMaxHeight()
                                             )
 
-                                            // Right Column: 2x2 Quick Craft + 3x9 Backpack
                                             Column(
                                                 modifier = Modifier
                                                     .weight(1f)
@@ -623,98 +576,65 @@ fun CreativeInventoryDialog(
                                                 horizontalAlignment = Alignment.CenterHorizontally,
                                                 verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
                                             ) {
-                                                // Modern Quick Craft Card
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clip(RoundedCornerShape(12.dp))
-                                                        .background(Color(0xFF1A2232))
-                                                        .border(1.dp, Color(0xFF2E3B52), RoundedCornerShape(12.dp))
-                                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    PersonalCrafting2x2Panel(
-                                                        craftSlots = craftSlots,
-                                                        matchedRecipe = matched2x2Recipe,
-                                                        slotSize = craftSlotSize,
-                                                        compact = compactInv,
-                                                        modernStyle = true,
-                                                        pendingSwapSource = pendingSwapSource,
-                                                        hoveredSlot = hoveredSlot,
-                                                        dragSourceSlot = dragSession?.sourceSlot,
-                                                        onBoundsChanged = { ref, rect -> slotRects[ref] = rect },
-                                                        onCraftSlotTap = { ref, stack ->
-                                                            if (!stack.isEmpty) inspectedBlock = stack.type
-                                                            val prev = pendingSwapSource
-                                                            if (prev == null) {
-                                                                if (!stack.isEmpty) pendingSwapSource = ref
-                                                            } else {
-                                                                if (prev != ref) transferSlots(prev, ref, placeSingleMode)
-                                                                pendingSwapSource = null
-                                                            }
-                                                        },
-                                                        onDragStart = { ref, block, startRoot ->
+                                                PersonalCrafting2x2Panel(
+                                                    craftSlots = craftSlots,
+                                                    matchedRecipe = matched2x2Recipe,
+                                                    slotSize = craftSlotSize,
+                                                    compact = compactInv,
+                                                    pendingSwapSource = pendingSwapSource,
+                                                    hoveredSlot = hoveredSlot,
+                                                    dragSourceSlot = dragSession?.sourceSlot,
+                                                    onBoundsChanged = { ref, rect -> slotRects[ref] = rect },
+                                                    onCraftSlotTap = { ref, stack ->
+                                                        if (!stack.isEmpty) inspectedBlock = stack.type
+                                                        val prev = pendingSwapSource
+                                                        if (prev == null) {
+                                                            if (!stack.isEmpty) pendingSwapSource = ref
+                                                        } else {
+                                                            if (prev != ref) transferSlots(prev, ref, placeSingleMode)
                                                             pendingSwapSource = null
-                                                            inspectedBlock = block
-                                                            dragSession = DragSession(block, ref, startRoot)
-                                                        },
-                                                        onDragMove = { newRootPos ->
-                                                            dragSession = dragSession?.copy(rootPosition = newRootPos)
-                                                        },
-                                                        onDragEnd = { ref ->
-                                                            val activeDrag = dragSession
-                                                            if (activeDrag != null) {
-                                                                if (trashRect?.contains(activeDrag.rootPosition) == true) {
-                                                                    clearSlot(ref)
-                                                                } else {
-                                                                    val target = findHoveredSlot(activeDrag.rootPosition)
-                                                                    if (target != null && target != ref) {
-                                                                        transferSlots(ref, target, placeSingleMode)
-                                                                    }
+                                                        }
+                                                    },
+                                                    onDragStart = { ref, block, startRoot ->
+                                                        pendingSwapSource = null
+                                                        inspectedBlock = block
+                                                        dragSession = DragSession(block, ref, startRoot)
+                                                    },
+                                                    onDragMove = { newRootPos ->
+                                                        dragSession = dragSession?.copy(rootPosition = newRootPos)
+                                                    },
+                                                    onDragEnd = { ref ->
+                                                        val activeDrag = dragSession
+                                                        if (activeDrag != null) {
+                                                            if (trashRect?.contains(activeDrag.rootPosition) == true) {
+                                                                clearSlot(ref)
+                                                            } else {
+                                                                val target = findHoveredSlot(activeDrag.rootPosition)
+                                                                if (target != null && target != ref) {
+                                                                    transferSlots(ref, target, placeSingleMode)
                                                                 }
                                                             }
-                                                            dragSession = null
-                                                        },
-                                                        onCraftOutputTap = { craftFrom2x2Result() },
-                                                        onClearCraft = { flushCraftSlotsToInventory() }
-                                                    )
-                                                }
+                                                        }
+                                                        dragSession = null
+                                                    },
+                                                    onCraftOutputTap = { craftFrom2x2Result() },
+                                                    onClearCraft = { flushCraftSlotsToInventory() }
+                                                )
 
-                                                // Modern Backpack Container Card
                                                 Column(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clip(RoundedCornerShape(12.dp))
-                                                        .background(Color(0xFF1A2232))
-                                                        .border(1.dp, Color(0xFF2E3B52), RoundedCornerShape(12.dp))
-                                                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                    horizontalAlignment = Alignment.Start,
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                                 ) {
-                                                    Row(
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                                        verticalAlignment = Alignment.CenterVertically
-                                                    ) {
-                                                        Text(
-                                                            text = "Backpack",
-                                                            fontSize = 10.5.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = Color(0xFF94A3B8),
-                                                            maxLines = 1
-                                                        )
-                                                        Text(
-                                                            text = "27 Slots",
-                                                            fontSize = 9.5.sp,
-                                                            fontWeight = FontWeight.Medium,
-                                                            color = Color(0xFF64748B),
-                                                            maxLines = 1
-                                                        )
-                                                    }
+                                                    Text(
+                                                        text = "Backpack",
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Black,
+                                                        fontFamily = FontFamily.Monospace,
+                                                        color = Color(0xFF404040)
+                                                    )
                                                     Backpack3x9Grid(
                                                         mainInventorySlots = mainInventorySlots,
                                                         slotSize = invSlotSize,
-                                                        modernStyle = true,
                                                         pendingSwapSource = pendingSwapSource,
                                                         hoveredSlot = hoveredSlot,
                                                         dragSourceSlot = dragSession?.sourceSlot,
@@ -756,8 +676,8 @@ fun CreativeInventoryDialog(
                                             }
                                         }
                                     } else {
-                                        // Narrow Portrait Responsive Modern Layout
-                                        val invSlotByWidth = ((maxWidth - 20.dp) / 9.4f).coerceAtLeast(22.dp)
+                                        // Narrow Portrait Classic Minecraft Layout
+                                        val invSlotByWidth = ((maxWidth - 12.dp) / 9.2f).coerceAtLeast(22.dp)
                                         val invSlotByHeight = ((maxHeight - 24.dp) / 4.8f).coerceAtLeast(24.dp)
                                         val invSlotSize = min(invSlotByWidth, invSlotByHeight).coerceAtMost(48.dp)
                                         val craftSlotSize = (invSlotSize * 0.94f).coerceIn(26.dp, 44.dp)
@@ -776,22 +696,19 @@ fun CreativeInventoryDialog(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                ModernCharacterStudioCard(
+                                                ClassicInventoryCharacterBox(
                                                     playerName = playerName,
                                                     skinBitmap = skinBitmap,
                                                     skinRevision = skinRevision,
                                                     modelWidth = modelW,
                                                     modelHeight = modelH,
-                                                    modifier = Modifier.weight(0.95f)
+                                                    modifier = Modifier
+                                                        .weight(0.95f)
+                                                        .height(modelH + 34.dp)
                                                 )
 
                                                 Box(
-                                                    modifier = Modifier
-                                                        .weight(1.15f)
-                                                        .clip(RoundedCornerShape(12.dp))
-                                                        .background(Color(0xFF1A2232))
-                                                        .border(1.dp, Color(0xFF2E3B52), RoundedCornerShape(12.dp))
-                                                        .padding(8.dp),
+                                                    modifier = Modifier.weight(1.15f),
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     PersonalCrafting2x2Panel(
@@ -799,7 +716,6 @@ fun CreativeInventoryDialog(
                                                         matchedRecipe = matched2x2Recipe,
                                                         slotSize = craftSlotSize,
                                                         compact = compactInv,
-                                                        modernStyle = true,
                                                         pendingSwapSource = pendingSwapSource,
                                                         hoveredSlot = hoveredSlot,
                                                         dragSourceSlot = dragSession?.sourceSlot,
@@ -842,64 +758,51 @@ fun CreativeInventoryDialog(
                                                 }
                                             }
 
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .background(Color(0xFF1A2232))
-                                                    .border(1.dp, Color(0xFF2E3B52), RoundedCornerShape(12.dp))
-                                                    .padding(6.dp),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Backpack3x9Grid(
-                                                    mainInventorySlots = mainInventorySlots,
-                                                    slotSize = invSlotSize,
-                                                    modernStyle = true,
-                                                    pendingSwapSource = pendingSwapSource,
-                                                    hoveredSlot = hoveredSlot,
-                                                    dragSourceSlot = dragSession?.sourceSlot,
-                                                    onBoundsChanged = { ref, rect -> slotRects[ref] = rect },
-                                                    onSlotTap = { ref, stack ->
-                                                        if (!stack.isEmpty) inspectedBlock = stack.type
-                                                        val prev = pendingSwapSource
-                                                        if (prev == null) {
-                                                            if (!stack.isEmpty) pendingSwapSource = ref
-                                                        } else {
-                                                            if (prev != ref) transferSlots(prev, ref, placeSingleMode)
-                                                            pendingSwapSource = null
-                                                        }
-                                                    },
-                                                    onDragStart = { ref, block, startRoot ->
+                                            Backpack3x9Grid(
+                                                mainInventorySlots = mainInventorySlots,
+                                                slotSize = invSlotSize,
+                                                pendingSwapSource = pendingSwapSource,
+                                                hoveredSlot = hoveredSlot,
+                                                dragSourceSlot = dragSession?.sourceSlot,
+                                                onBoundsChanged = { ref, rect -> slotRects[ref] = rect },
+                                                onSlotTap = { ref, stack ->
+                                                    if (!stack.isEmpty) inspectedBlock = stack.type
+                                                    val prev = pendingSwapSource
+                                                    if (prev == null) {
+                                                        if (!stack.isEmpty) pendingSwapSource = ref
+                                                    } else {
+                                                        if (prev != ref) transferSlots(prev, ref, placeSingleMode)
                                                         pendingSwapSource = null
-                                                        inspectedBlock = block
-                                                        dragSession = DragSession(block, ref, startRoot)
-                                                    },
-                                                    onDragMove = { newRootPos ->
-                                                        dragSession = dragSession?.copy(rootPosition = newRootPos)
-                                                    },
-                                                    onDragEnd = { ref ->
-                                                        val activeDrag = dragSession
-                                                        if (activeDrag != null) {
-                                                            if (trashRect?.contains(activeDrag.rootPosition) == true) {
-                                                                clearSlot(ref)
-                                                            } else {
-                                                                val target = findHoveredSlot(activeDrag.rootPosition)
-                                                                if (target != null && target != ref) {
-                                                                    transferSlots(ref, target, placeSingleMode)
-                                                                }
+                                                    }
+                                                },
+                                                onDragStart = { ref, block, startRoot ->
+                                                    pendingSwapSource = null
+                                                    inspectedBlock = block
+                                                    dragSession = DragSession(block, ref, startRoot)
+                                                },
+                                                onDragMove = { newRootPos ->
+                                                    dragSession = dragSession?.copy(rootPosition = newRootPos)
+                                                },
+                                                onDragEnd = { ref ->
+                                                    val activeDrag = dragSession
+                                                    if (activeDrag != null) {
+                                                        if (trashRect?.contains(activeDrag.rootPosition) == true) {
+                                                            clearSlot(ref)
+                                                        } else {
+                                                            val target = findHoveredSlot(activeDrag.rootPosition)
+                                                            if (target != null && target != ref) {
+                                                                transferSlots(ref, target, placeSingleMode)
                                                             }
                                                         }
-                                                        dragSession = null
                                                     }
-                                                )
-                                            }
+                                                    dragSession = null
+                                                }
+                                            )
                                         }
                                     }
                                 }
                             } else {
-                                // ----------------------------------------------
-                                // AUTHENTIC 9-COLUMN SQUARE SLOT CATALOG GRID
-                                // ----------------------------------------------
+                                // Classic 9-column Creative Catalog Grid
                                 MinecraftInsetBox(
                                     backgroundColor = Color(0xFF707070),
                                     bevelWidth = 2.dp,
@@ -964,27 +867,24 @@ fun CreativeInventoryDialog(
 
                             Spacer(modifier = Modifier.height(4.dp))
 
-                            // Compact Minecraft Purple-Border Item Tooltip Bar
+                            // Classic Minecraft Purple-Border Item Tooltip Bar
                             val shownBlock = dragSession?.block
                                 ?: inspectedBlock
                                 ?: hotbarSlots.getOrElse(activeSlot) { ItemStack.EMPTY }.takeIf { !it.isEmpty }?.type
                             MinecraftItemTooltipStrip(
                                 block = shownBlock,
                                 activeHotbarSlot = activeSlot,
-                                modernStyle = isModernChestTab,
                                 modifier = Modifier.width(hotbarRowWidth)
                             )
 
                             Spacer(modifier = Modifier.height(4.dp))
 
-                            // ==================================================
-                            // 3. BOTTOM 9-SLOT HOTBAR + TRASH SLOT
-                            // ==================================================
+                            // 3. Bottom 9-slot Hotbar + Trash Slot
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center
                             ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(if (isModernChestTab) 2.dp else 0.dp)) {
+                                Row {
                                     for (index in 0 until 9) {
                                         val slotRef = InventorySlotRef.Hotbar(index)
                                         val stack = hotbarSlots.getOrElse(index) { ItemStack.EMPTY }
@@ -998,13 +898,8 @@ fun CreativeInventoryDialog(
                                             stack = stack,
                                             slotRef = slotRef,
                                             slotSize = slotSize,
-                                            modernStyle = isModernChestTab,
                                             isSelected = isHotbarActive || isSwapSelected,
-                                            highlightColor = when {
-                                                isSwapSelected -> Color(0xFF38BDF8)
-                                                isModernChestTab -> Color(0xFF34D399)
-                                                else -> Color(0xFFFFFFFF)
-                                            },
+                                            highlightColor = if (isSwapSelected) Color(0xFF55FF55) else Color.White,
                                             isHovered = isHovered,
                                             isDimmed = isDraggingThis,
                                             slotNumberText = null,
@@ -1061,18 +956,11 @@ fun CreativeInventoryDialog(
 
                                 Spacer(modifier = Modifier.width(6.dp))
 
-                                // Clear / Destroy Item Slot
+                                // Clear / Destroy Item Slot (classic muted red recessed slot)
                                 MinecraftSlotFrame(
-                                    backgroundColor = if (isHoveringTrash) {
-                                        Color(0xFFDC2626)
-                                    } else if (isModernChestTab) {
-                                        Color(0xFF451A1E)
-                                    } else {
-                                        Color(0xFF9C5454)
-                                    },
+                                    backgroundColor = if (isHoveringTrash) Color(0xFFDC2626) else Color(0xFF9C5454),
                                     isHighlighted = isHoveringTrash,
                                     highlightColor = Color(0xFFFF6B6B),
-                                    modernStyle = isModernChestTab,
                                     modifier = Modifier
                                         .size(slotSize)
                                         .onGloballyPositioned { trashRect = it.boundsInRoot() }
@@ -1095,9 +983,7 @@ fun CreativeInventoryDialog(
                 }
             }
 
-            // ==========================================
-            // 4. FLOATING DRAG PREVIEW OVERLAY
-            // ==========================================
+            // 4. Floating Drag Preview Overlay
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1130,59 +1016,11 @@ fun CreativeInventoryDialog(
     }
 }
 
+/**
+ * Authentic classic Minecraft black recessed character viewport inside the Survival Inventory tab.
+ */
 @Composable
-private fun InventoryWindowShell(
-    modernMode: Boolean,
-    modifier: Modifier = Modifier,
-    content: @Composable BoxScope.() -> Unit
-) {
-    if (modernMode) {
-        Box(
-            modifier = modifier
-                .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 14.dp, bottomEnd = 14.dp))
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(Color(0xFF141B29), Color(0xFF0E131E))
-                    )
-                )
-                .border(
-                    width = 1.5.dp,
-                    color = Color(0xFF2B364B),
-                    shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 14.dp, bottomEnd = 14.dp)
-                )
-                .drawBehind {
-                    // Subtle modern emerald top accent bar
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(
-                                Color(0x0034D399),
-                                Color(0xFF34D399),
-                                Color(0xFF38BDF8),
-                                Color(0x0038BDF8)
-                            )
-                        ),
-                        topLeft = Offset.Zero,
-                        size = Size(size.width, 2.5.dp.toPx())
-                    )
-                }
-                .padding(horizontal = 10.dp, vertical = 8.dp)
-        ) {
-            content()
-        }
-    } else {
-        MinecraftBeveledPanel(
-            darkTheme = false,
-            borderWidth = 2.dp,
-            bevelWidth = 2.5.dp,
-            contentPadding = 6.dp,
-            modifier = modifier,
-            content = content
-        )
-    }
-}
-
-@Composable
-private fun ModernCharacterStudioCard(
+private fun ClassicInventoryCharacterBox(
     playerName: String,
     skinBitmap: Bitmap,
     skinRevision: Int,
@@ -1190,86 +1028,50 @@ private fun ModernCharacterStudioCard(
     modelHeight: Dp,
     modifier: Modifier = Modifier
 ) {
-    Column(
+    MinecraftInsetBox(
+        backgroundColor = Color.Black,
+        bevelWidth = 2.dp,
+        contentAlignment = Alignment.Center,
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF1B2436), Color(0xFF101622))
-                )
-            )
-            .border(1.dp, Color(0xFF2E3B52), RoundedCornerShape(12.dp))
-            .drawBehind {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0x3838BDF8), Color(0x1634D399), Color.Transparent),
-                        center = Offset(size.width / 2f, size.height * 0.52f),
-                        radius = size.minDimension * 0.65f
-                    ),
-                    center = Offset(size.width / 2f, size.height * 0.52f),
-                    radius = size.minDimension * 0.65f
-                )
-            }
-            .padding(horizontal = 6.dp, vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Player Nameplate Pill
-        Row(
+        Column(
             modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(Color(0xCC0D121B))
-                .border(1.dp, Color(0xFF334155), RoundedCornerShape(999.dp))
-                .padding(horizontal = 8.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                .fillMaxSize()
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF34D399))
-            )
             Text(
                 text = playerName.ifBlank { "Player1" },
-                fontSize = 10.sp,
+                fontSize = 9.5.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFFF1F5F9),
+                fontFamily = FontFamily.Monospace,
+                color = McColors.SplashYellow,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-        }
 
-        // Interactive 3D Rotatable Character Preview
-        Box(
-            modifier = Modifier
-                .weight(1f, fill = false)
-                .fillMaxWidth(),
-            contentAlignment = Alignment.Center
-        ) {
-            MinecraftCharacter3DView(
-                skinBitmap = skinBitmap,
-                skinRevision = skinRevision,
-                width = modelWidth,
-                height = modelHeight,
-                animateIdle = true
-            )
-        }
+            Box(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                MinecraftCharacter3DView(
+                    skinBitmap = skinBitmap,
+                    skinRevision = skinRevision,
+                    width = modelWidth,
+                    height = modelHeight,
+                    animateIdle = true
+                )
+            }
 
-        // Subtle Rotate Hint Pill
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(Color(0x990D121B))
-                .border(1.dp, Color(0xFF283548), RoundedCornerShape(999.dp))
-                .padding(horizontal = 7.dp, vertical = 2.dp),
-            contentAlignment = Alignment.Center
-        ) {
             Text(
-                text = "Drag to rotate 3D",
-                fontSize = 8.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color(0xFF7DD3FC),
+                text = "Drag to spin",
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                color = Color(0xFF999999),
                 maxLines = 1
             )
         }
@@ -1277,9 +1079,7 @@ private fun ModernCharacterStudioCard(
 }
 
 /**
- * Classic protruding Minecraft top creative tab:
- * Selected tab seamlessly merges into #C6C6C6 GUI panel (or #141B29 dark studio panel for Inventory tab);
- * unselected tabs sit recessed behind.
+ * Classic protruding Minecraft top creative/inventory tab seamlessly merging into #C6C6C6 panel.
  */
 @Composable
 private fun MinecraftTopTab(
@@ -1289,23 +1089,10 @@ private fun MinecraftTopTab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isModernSelected = selected && group == CreativeGroup.INVENTORY
-    val bg = when {
-        isModernSelected -> Color(0xFF141B29)
-        selected -> McColors.StonePanelBg
-        else -> Color(0xFF949494)
-    }
-    val topHighlight = when {
-        isModernSelected -> Color(0xFF34D399)
-        selected -> McColors.StonePanelLight
-        else -> Color(0xFFB5B5B5)
-    }
-    val rightShadow = when {
-        isModernSelected -> Color(0xFF2B364B)
-        selected -> McColors.StonePanelDark
-        else -> Color(0xFF555555)
-    }
-    val borderColor = if (isModernSelected) Color(0xFF2B364B) else McColors.OuterBorder
+    val bg = if (selected) McColors.StonePanelBg else Color(0xFF949494)
+    val topHighlight = if (selected) McColors.StonePanelLight else Color(0xFFB5B5B5)
+    val rightShadow = McColors.StonePanelDark
+    val borderColor = McColors.OuterBorder
     val displayHeight = if (selected) height else (height - 4.dp)
 
     Box(
@@ -1315,7 +1102,6 @@ private fun MinecraftTopTab(
             .drawBehind {
                 val bw = 2.dp.toPx()
                 val pad = 1.5.dp.toPx()
-                // Outer tab outline (top, left, right; bottom open if selected)
                 drawRect(color = borderColor, topLeft = Offset.Zero, size = Size(size.width, pad))
                 drawRect(color = borderColor, topLeft = Offset.Zero, size = Size(pad, size.height))
                 drawRect(color = borderColor, topLeft = Offset(size.width - pad, 0f), size = Size(pad, size.height))
@@ -1327,17 +1113,13 @@ private fun MinecraftTopTab(
                     )
                 }
 
-                // Interior fill
                 drawRect(
                     color = bg,
                     topLeft = Offset(pad, pad),
                     size = Size(size.width - pad * 2, size.height - pad)
                 )
-                // Inner highlight & shadow
                 drawRect(color = topHighlight, topLeft = Offset(pad, pad), size = Size(size.width - pad * 2, bw))
-                if (!isModernSelected) {
-                    drawRect(color = topHighlight, topLeft = Offset(pad, pad), size = Size(bw, size.height - pad))
-                }
+                drawRect(color = topHighlight, topLeft = Offset(pad, pad), size = Size(bw, size.height - pad))
                 drawRect(color = rightShadow, topLeft = Offset(size.width - pad - bw, pad), size = Size(bw, size.height - pad))
             }
             .clickable {
@@ -1354,7 +1136,7 @@ private fun MinecraftTopTab(
 }
 
 /**
- * Classic Minecraft 3D recessed #8B8B8B square slot frame, or modern rounded obsidian slot frame.
+ * Classic Minecraft 3D recessed #8B8B8B square slot frame.
  */
 @Composable
 private fun MinecraftSlotFrame(
@@ -1362,50 +1144,30 @@ private fun MinecraftSlotFrame(
     backgroundColor: Color = McColors.SlotBg,
     isHighlighted: Boolean = false,
     highlightColor: Color = Color.White,
-    modernStyle: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    if (modernStyle) {
-        val fill = if (backgroundColor == McColors.SlotBg) Color(0xFF131823) else backgroundColor
-        val strokeColor = if (isHighlighted) highlightColor else Color(0xFF2E3A50)
-        val strokeWidth = if (isHighlighted) 1.5.dp else 1.dp
-        val shape = RoundedCornerShape(8.dp)
-        Box(
-            modifier = modifier
-                .clip(shape)
-                .background(fill)
-                .border(strokeWidth, strokeColor, shape)
-                .padding(2.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            content()
-        }
-    } else {
-        Box(
-            modifier = modifier
-                .drawBehind {
-                    val bw = 1.8.dp.toPx()
-                    drawRect(color = backgroundColor)
-                    // Top & Left dark recessed shadow (#373737)
-                    drawRect(color = McColors.SlotShadow, topLeft = Offset.Zero, size = Size(size.width, bw))
-                    drawRect(color = McColors.SlotShadow, topLeft = Offset.Zero, size = Size(bw, size.height))
-                    // Bottom & Right white highlight (#FFFFFF)
-                    drawRect(color = McColors.SlotHighlight, topLeft = Offset(0f, size.height - bw), size = Size(size.width, bw))
-                    drawRect(color = McColors.SlotHighlight, topLeft = Offset(size.width - bw, 0f), size = Size(bw, size.height))
+    Box(
+        modifier = modifier
+            .drawBehind {
+                val bw = 1.8.dp.toPx()
+                drawRect(color = backgroundColor)
+                drawRect(color = McColors.SlotShadow, topLeft = Offset.Zero, size = Size(size.width, bw))
+                drawRect(color = McColors.SlotShadow, topLeft = Offset.Zero, size = Size(bw, size.height))
+                drawRect(color = McColors.SlotHighlight, topLeft = Offset(0f, size.height - bw), size = Size(size.width, bw))
+                drawRect(color = McColors.SlotHighlight, topLeft = Offset(size.width - bw, 0f), size = Size(bw, size.height))
 
-                    if (isHighlighted) {
-                        val ring = 2.dp.toPx()
-                        drawRect(color = highlightColor, topLeft = Offset.Zero, size = Size(size.width, ring))
-                        drawRect(color = highlightColor, topLeft = Offset.Zero, size = Size(ring, size.height))
-                        drawRect(color = highlightColor, topLeft = Offset(0f, size.height - ring), size = Size(size.width, ring))
-                        drawRect(color = highlightColor, topLeft = Offset(size.width - ring, 0f), size = Size(ring, size.height))
-                    }
+                if (isHighlighted) {
+                    val ring = 2.dp.toPx()
+                    drawRect(color = highlightColor, topLeft = Offset.Zero, size = Size(size.width, ring))
+                    drawRect(color = highlightColor, topLeft = Offset.Zero, size = Size(ring, size.height))
+                    drawRect(color = highlightColor, topLeft = Offset(0f, size.height - ring), size = Size(size.width, ring))
+                    drawRect(color = highlightColor, topLeft = Offset(size.width - ring, 0f), size = Size(ring, size.height))
                 }
-                .padding(2.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            content()
-        }
+            }
+            .padding(2.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        content()
     }
 }
 
@@ -1462,14 +1224,10 @@ private fun CreativeCatalogSlot(
     }
 }
 
-/**
- * Item tooltip strip showing focused block/item details.
- */
 @Composable
 private fun MinecraftItemTooltipStrip(
     block: BlockType?,
     activeHotbarSlot: Int,
-    modernStyle: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val label = if (block != null && block != BlockType.AIR) {
@@ -1485,67 +1243,36 @@ private fun MinecraftItemTooltipStrip(
         "Hotbar Slot ${activeHotbarSlot + 1} • Tap any item to equip"
     }
 
-    if (modernStyle) {
-        Row(
-            modifier = modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF0F141E))
-                .border(1.dp, Color(0xFF334155), RoundedCornerShape(8.dp))
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(5.dp)
-                    .clip(CircleShape)
-                    .background(if (block != null && block != BlockType.AIR) Color(0xFF34D399) else Color(0xFF64748B))
-            )
-            Text(
-                text = label,
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (block != null && block != BlockType.AIR) Color(0xFFF1F5F9) else Color(0xFF94A3B8),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    } else {
-        Box(
-            modifier = modifier
-                .background(Color(0xF0100010))
-                .drawBehind {
-                    val b = 1.5.dp.toPx()
-                    val purple = Color(0xFF5000FF)
-                    drawRect(color = purple, topLeft = Offset(b, b), size = Size(size.width - b * 2, b))
-                    drawRect(color = purple, topLeft = Offset(b, size.height - b * 2), size = Size(size.width - b * 2, b))
-                    drawRect(color = purple, topLeft = Offset(b, b), size = Size(b, size.height - b * 2))
-                    drawRect(color = purple, topLeft = Offset(size.width - b * 2, b), size = Size(b, size.height - b * 2))
-                }
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            MinecraftShadowText(
-                text = label,
-                fontSize = 10.5.sp,
-                fontFamily = FontFamily.Monospace,
-                color = if (block != null && block != BlockType.AIR) Color.White else Color(0xFFA8A8C0),
-                maxLines = 1
-            )
-        }
+    Box(
+        modifier = modifier
+            .background(Color(0xF0100010))
+            .drawBehind {
+                val b = 1.5.dp.toPx()
+                val purple = Color(0xFF5000FF)
+                drawRect(color = purple, topLeft = Offset(b, b), size = Size(size.width - b * 2, b))
+                drawRect(color = purple, topLeft = Offset(b, size.height - b * 2), size = Size(size.width - b * 2, b))
+                drawRect(color = purple, topLeft = Offset(b, b), size = Size(b, size.height - b * 2))
+                drawRect(color = purple, topLeft = Offset(size.width - b * 2, b), size = Size(b, size.height - b * 2))
+            }
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        MinecraftShadowText(
+            text = label,
+            fontSize = 10.5.sp,
+            fontFamily = FontFamily.Monospace,
+            color = if (block != null && block != BlockType.AIR) Color.White else Color(0xFFA8A8C0),
+            maxLines = 1
+        )
     }
 }
 
-/**
- * Craft 2x2 inventory grid panel.
- */
 @Composable
 private fun PersonalCrafting2x2Panel(
     craftSlots: List<ItemStack>,
     matchedRecipe: com.example.game.engine.CraftingRecipe?,
     slotSize: Dp,
     compact: Boolean,
-    modernStyle: Boolean = false,
     pendingSwapSource: InventorySlotRef?,
     hoveredSlot: InventorySlotRef?,
     dragSourceSlot: InventorySlotRef?,
@@ -1559,70 +1286,49 @@ private fun PersonalCrafting2x2Panel(
 ) {
     Column(
         horizontalAlignment = Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp)
+        verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = if (modernStyle) "Quick Craft" else "Crafting",
+                text = "Crafting",
                 fontSize = 11.sp,
-                fontWeight = if (modernStyle) FontWeight.Bold else FontWeight.Black,
-                fontFamily = if (modernStyle) FontFamily.Default else FontFamily.Monospace,
-                color = if (modernStyle) Color(0xFFE2E8F0) else Color(0xFF3F3F3F)
+                fontWeight = FontWeight.Black,
+                fontFamily = FontFamily.Monospace,
+                color = Color(0xFF404040)
             )
             if (craftSlots.any { !it.isEmpty }) {
-                if (modernStyle) {
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFF283548))
-                            .border(1.dp, Color(0xFF475569), RoundedCornerShape(6.dp))
-                            .clickable(onClick = onClearCraft)
-                            .padding(horizontal = 7.dp, vertical = 2.dp)
-                            .testTag("inv_craft_clear_button"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Clear",
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFE2E8F0)
-                        )
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .background(McColors.OuterBorder)
-                            .padding(1.dp)
-                            .background(McColors.StoneBtnBase)
-                            .clickable(onClick = onClearCraft)
-                            .padding(horizontal = 5.dp, vertical = 1.dp)
-                            .testTag("inv_craft_clear_button")
-                    ) {
-                        Text(
-                            text = "Clear",
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = McColors.TextDark
-                        )
-                    }
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .background(McColors.OuterBorder)
+                        .padding(1.dp)
+                        .background(McColors.StoneBtnBase)
+                        .clickable(onClick = onClearCraft)
+                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                        .testTag("inv_craft_clear_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Clear",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = FontFamily.Monospace,
+                        color = McColors.TextDark
+                    )
                 }
             }
         }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (modernStyle) 8.dp else 6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            val gridGap = if (modernStyle) 2.dp else 0.dp
-            // 2x2 Grid (4 slots)
-            Column(verticalArrangement = Arrangement.spacedBy(gridGap)) {
+            Column {
                 for (r in 0 until 2) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(gridGap)) {
+                    Row {
                         for (c in 0 until 2) {
                             val idx = r * 2 + c
                             val slotRef = InventorySlotRef.Craft2x2(idx)
@@ -1632,9 +1338,8 @@ private fun PersonalCrafting2x2Panel(
                                 stack = stack,
                                 slotRef = slotRef,
                                 slotSize = slotSize,
-                                modernStyle = modernStyle,
                                 isSelected = pendingSwapSource == slotRef,
-                                highlightColor = if (modernStyle) Color(0xFF38BDF8) else Color.White,
+                                highlightColor = Color.White,
                                 isHovered = hoveredSlot == slotRef,
                                 isDimmed = dragSourceSlot == slotRef,
                                 slotNumberText = null,
@@ -1654,12 +1359,8 @@ private fun PersonalCrafting2x2Panel(
                 }
             }
 
-            // Crafting Arrow
-            val arrowColor = if (modernStyle) {
-                if (matchedRecipe != null) Color(0xFF34D399) else Color(0xFF64748B)
-            } else {
-                Color(0xFF555555)
-            }
+            // Classic blocky gray/green crafting arrow
+            val arrowColor = if (matchedRecipe != null) Color(0xFF47B33D) else Color(0xFF8B8B8B)
             Canvas(modifier = Modifier.size(width = 22.dp, height = 16.dp)) {
                 val shaftH = size.height * 0.38f
                 val shaftY = (size.height - shaftH) / 2f
@@ -1677,19 +1378,12 @@ private fun PersonalCrafting2x2Panel(
                 drawPath(head, color = arrowColor)
             }
 
-            // Craft Output Slot
             val resultStack = matchedRecipe?.result ?: ItemStack.EMPTY
             val resultSize = (slotSize + 2.dp).coerceAtMost(56.dp)
             MinecraftSlotFrame(
-                backgroundColor = when {
-                    !resultStack.isEmpty && modernStyle -> Color(0xFF103429)
-                    !resultStack.isEmpty -> Color(0xFF6B8A68)
-                    modernStyle -> Color(0xFF131823)
-                    else -> McColors.SlotBg
-                },
+                backgroundColor = if (!resultStack.isEmpty) Color(0xFF6B8A68) else McColors.SlotBg,
                 isHighlighted = !resultStack.isEmpty,
-                highlightColor = if (modernStyle) Color(0xFF34D399) else Color(0xFF55FF55),
-                modernStyle = modernStyle,
+                highlightColor = Color(0xFF55FF55),
                 modifier = Modifier
                     .size(resultSize)
                     .clickable(enabled = !resultStack.isEmpty, onClick = onCraftOutputTap)
@@ -1702,16 +1396,16 @@ private fun PersonalCrafting2x2Panel(
                             size = (resultSize * 0.74f).coerceIn(20.dp, 46.dp)
                         )
                         if (resultStack.count > 1) {
-                            Text(
+                            MinecraftShadowText(
                                 text = "${resultStack.count}",
-                                fontSize = 9.sp,
+                                fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Black,
                                 fontFamily = FontFamily.Monospace,
                                 color = Color.White,
+                                shadowColor = Color(0xFF3F3F3F),
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
-                                    .background(Color(0x99000000))
-                                    .padding(horizontal = 2.dp)
+                                    .padding(end = 1.dp, bottom = 0.5.dp)
                             )
                         }
                     }
@@ -1725,7 +1419,6 @@ private fun PersonalCrafting2x2Panel(
 private fun Backpack3x9Grid(
     mainInventorySlots: List<ItemStack>,
     slotSize: Dp,
-    modernStyle: Boolean = false,
     pendingSwapSource: InventorySlotRef?,
     hoveredSlot: InventorySlotRef?,
     dragSourceSlot: InventorySlotRef?,
@@ -1735,16 +1428,9 @@ private fun Backpack3x9Grid(
     onDragMove: (Offset) -> Unit,
     onDragEnd: (InventorySlotRef) -> Unit
 ) {
-    val gap = if (modernStyle) 2.dp else 0.dp
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(gap)
-    ) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         for (row in 0 until 3) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(gap),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 for (col in 0 until 9) {
                     val idx = row * 9 + col
                     val slotRef = InventorySlotRef.Main(idx)
@@ -1757,9 +1443,8 @@ private fun Backpack3x9Grid(
                         stack = stack,
                         slotRef = slotRef,
                         slotSize = slotSize,
-                        modernStyle = modernStyle,
                         isSelected = isSwapSelected,
-                        highlightColor = if (modernStyle) Color(0xFF38BDF8) else Color.White,
+                        highlightColor = Color.White,
                         isHovered = isHovered,
                         isDimmed = isDraggingThis,
                         slotNumberText = null,
@@ -1787,7 +1472,6 @@ private fun DraggableInventorySlot(
     stack: ItemStack,
     slotRef: InventorySlotRef,
     slotSize: Dp,
-    modernStyle: Boolean = false,
     isSelected: Boolean,
     highlightColor: Color = Color.White,
     isHovered: Boolean,
@@ -1830,20 +1514,10 @@ private fun DraggableInventorySlot(
             }
             .clickable(onClick = onTap)
     ) {
-        val slotBg = if (modernStyle) {
-            when {
-                isHovered -> Color(0xFF25354E)
-                isSelected -> Color(0xFF19293D)
-                else -> Color(0xFF131823)
-            }
-        } else {
-            if (isHovered) McColors.SlotHoverBg else McColors.SlotBg
-        }
         MinecraftSlotFrame(
-            backgroundColor = slotBg,
+            backgroundColor = if (isHovered) McColors.SlotHoverBg else McColors.SlotBg,
             isHighlighted = isHovered || isSelected,
             highlightColor = if (isHovered) McColors.GoldAccent else highlightColor,
-            modernStyle = modernStyle,
             modifier = Modifier.fillMaxSize()
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1854,17 +1528,40 @@ private fun DraggableInventorySlot(
                         modifier = Modifier.alpha(if (isDimmed) 0.3f else 1.0f)
                     )
                     if (stack.count > 1 && !isDimmed) {
-                        Text(
+                        MinecraftShadowText(
                             text = "${stack.count}",
-                            fontSize = 9.sp,
+                            fontSize = if (slotSize < 34.dp) 9.sp else 10.sp,
                             fontWeight = FontWeight.Black,
                             fontFamily = FontFamily.Monospace,
                             color = Color.White,
+                            shadowColor = Color(0xFF3F3F3F),
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                .background(Color(0x99000000))
-                                .padding(horizontal = 2.dp)
+                                .padding(end = 1.dp, bottom = 0.5.dp)
                         )
+                    }
+                    if (stack.type.maxDurability > 0 && stack.durability < stack.type.maxDurability && !isDimmed) {
+                        val frac = stack.durabilityFraction
+                        val barColor = when {
+                            frac > 0.55f -> Color(0xFF55FF55)
+                            frac > 0.25f -> Color(0xFFFFFF55)
+                            else -> Color(0xFFFF5555)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(horizontal = 3.dp, vertical = 2.dp)
+                                .height(2.5.dp)
+                                .background(Color.Black)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(frac)
+                                    .fillMaxHeight()
+                                    .background(barColor)
+                            )
+                        }
                     }
                 } else if (slotNumberText != null) {
                     Text(
@@ -1872,7 +1569,7 @@ private fun DraggableInventorySlot(
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
-                        color = Color.White.copy(alpha = 0.42f),
+                        color = Color(0xFF585858),
                         maxLines = 1
                     )
                 }

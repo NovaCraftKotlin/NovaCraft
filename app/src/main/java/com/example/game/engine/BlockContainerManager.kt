@@ -145,10 +145,16 @@ class BlockContainerManager {
         }
     }
 
-    private fun markChestChunkDirty(world: VoxelWorld, x: Int, z: Int) {
+    internal fun markChestChunkDirty(world: VoxelWorld, x: Int, z: Int) {
         val cx = kotlin.math.floor(x / 16.0).toInt()
         val cz = kotlin.math.floor(z / 16.0).toInt()
         world.getChunk(cx, cz)?.isDirty = true
+        val lx = x - cx * 16
+        val lz = z - cz * 16
+        if (lx == 0) world.getChunk(cx - 1, cz)?.isDirty = true
+        if (lx == 15) world.getChunk(cx + 1, cz)?.isDirty = true
+        if (lz == 0) world.getChunk(cx, cz - 1)?.isDirty = true
+        if (lz == 15) world.getChunk(cx, cz + 1)?.isDirty = true
     }
 
     // ========================================================================
@@ -290,6 +296,9 @@ class BlockContainerManager {
 
                 val worldBlock = world.getBlock(fx, fy, fz)
                 if (worldBlock != BlockType.FURNACE && worldBlock != BlockType.FURNACE_LIT) {
+                    // Clean up orphaned furnace entry so it can't emit ghost crackle audio or leak memory
+                    furnaces.remove(key)
+                    anyProgress = true
                     continue
                 }
 
@@ -322,8 +331,8 @@ class BlockContainerManager {
                     }
                 }
 
-                // Advance cook bar while lit and valid recipe fits
-                if (state.burnTimeSec > 0f && canFitOutput && smeltOut != null) {
+                // Advance cook bar while lit (or finishing on exact frame fuel ran out) and valid recipe fits
+                if ((state.burnTimeSec > 0f || wasBurning) && canFitOutput && smeltOut != null) {
                     val nextCook = state.cookProgressSec + dt
                     if (nextCook >= COOK_TIME_SEC) {
                         val remInput = state.input.count - 1

@@ -149,8 +149,10 @@ class MobManager {
         if (by !in 1 until Chunk.HEIGHT - 2) return null
         if (world.isBlockSolid(bx, by, bz) || world.isBlockSolid(bx, by + 1, bz)) return null
 
-        while (cows.size >= 32) {
-            cows.removeAt(0)
+        synchronized(cows) {
+            while (cows.size >= 32) {
+                cows.removeAt(0)
+            }
         }
         val cow = CowEntity(
             id = nextEntityId++,
@@ -182,10 +184,17 @@ class MobManager {
         if (respawnCheckTimer >= 8.0f) {
             respawnCheckTimer = 0f
             if (cows.size < TARGET_COW_COUNT) {
-                val wx = -24 + rng.nextInt(63)
-                val wz = -24 + rng.nextInt(63)
+                val px = floor(player.posX.toDouble()).toInt()
+                val pz = floor(player.posZ.toDouble()).toInt()
+                val wx = (px + (-28..28).random()).coerceIn(-28, 44)
+                val wz = (pz + (-28..28).random()).coerceIn(-28, 44)
                 val distSq = (wx - player.posX) * (wx - player.posX) + (wz - player.posZ) * (wz - player.posZ)
-                if (distSq > 64f) {
+                val tooCloseToCow = cows.any {
+                    val dx = it.posX - wx
+                    val dz = it.posZ - wz
+                    dx * dx + dz * dz < 16f
+                }
+                if (distSq > 64f && !tooCloseToCow) {
                     findSafeSpawnSpot(world, wx, wz)?.let { spot ->
                         cows.add(
                             CowEntity(
@@ -206,6 +215,11 @@ class MobManager {
         for (cow in cows) {
             if (cow.hurtTimer > 0f) cow.hurtTimer = (cow.hurtTimer - dt).coerceAtLeast(0f)
             if (cow.hurtCooldown > 0f) cow.hurtCooldown = (cow.hurtCooldown - dt).coerceAtLeast(0f)
+
+            if (cow.posY < -16f) {
+                deadToRemove.add(cow)
+                continue
+            }
 
             if (cow.deathTimer >= 0f) {
                 cow.deathTimer += dt
@@ -376,8 +390,10 @@ class MobManager {
         if (aheadX !in -27f..43f || aheadZ !in -27f..43f) {
             cow.targetYaw = (cow.yaw + 145f + rng.nextFloat() * 70f) % 360f
         } else if (moveSpeed > 0f) {
-            val aheadFootBlock = world.getBlock(floor(aheadX).toInt(), floor(cow.posY - 0.5f).toInt(), floor(aheadZ).toInt())
-            val aheadBodyBlock = world.getBlock(floor(aheadX).toInt(), floor(cow.posY).toInt(), floor(aheadZ).toInt())
+            val footY = floor(cow.posY - 0.5f).toInt()
+            val bodyY = floor(cow.posY).toInt()
+            val aheadFootBlock = if (footY >= 0) world.getBlock(floor(aheadX).toInt(), footY, floor(aheadZ).toInt()) else BlockType.AIR
+            val aheadBodyBlock = if (bodyY >= 0) world.getBlock(floor(aheadX).toInt(), bodyY, floor(aheadZ).toInt()) else BlockType.AIR
             if (aheadFootBlock.isFluid || aheadBodyBlock.isFluid) {
                 cow.targetYaw = (cow.yaw + 120f + rng.nextFloat() * 120f) % 360f
             }
@@ -594,8 +610,10 @@ class MobManager {
 
     fun spawnDroppedItem(type: BlockType, x: Float, y: Float, z: Float, count: Int = 1) {
         if (type == BlockType.AIR || count <= 0) return
-        while (droppedItems.size >= 80) {
-            droppedItems.removeAt(0)
+        synchronized(droppedItems) {
+            while (droppedItems.size >= 80) {
+                droppedItems.removeAt(0)
+            }
         }
         val angle = rng.nextFloat() * 2f * Math.PI.toFloat()
         val speed = 0.85f + rng.nextFloat() * 1.15f

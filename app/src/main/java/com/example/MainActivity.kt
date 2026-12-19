@@ -141,7 +141,7 @@ class MainActivity : ComponentActivity() {
 
             startupStatus.value = "Loading character & mob skins..."
             startupProgress.value = 0.45f
-            SteveSkin.preload()
+            PlayerProfileManager.loadProfile(applicationContext)
             CowSkin.preload()
 
             startupStatus.value = "Preparing voxel world engine..."
@@ -422,8 +422,8 @@ fun NovaCraftApp(
         }
     }
 
-    // Helper to persist current world data
-    fun saveCurrentWorld() {
+    // Helper to persist current world data (snapshot on caller thread, write asynchronously when requested)
+    fun saveCurrentWorld(async: Boolean = false) {
         val current = activeWorldData ?: return
         val updated = current.copy(
             playerX = player.posX,
@@ -431,14 +431,20 @@ fun NovaCraftApp(
             playerZ = player.posZ,
             playerYaw = player.yaw,
             playerPitch = player.pitch,
-            hotbar = hotbarSlots,
-            mainInventory = mainInventorySlots,
+            hotbar = hotbarSlots.toList(),
+            mainInventory = mainInventorySlots.toList(),
             blockDeltas = HashMap(world.blockDeltas),
             chests = world.containers.exportChests(),
             furnaces = world.containers.exportFurnaces()
         )
-        WorldSaveManager.saveWorldData(context, updated)
         activeWorldData = updated
+        if (async) {
+            coroutineScope.launch(Dispatchers.IO) {
+                WorldSaveManager.saveWorldData(context, updated)
+            }
+        } else {
+            WorldSaveManager.saveWorldData(context, updated)
+        }
     }
 
     val latestSaveAction by rememberUpdatedState {
@@ -480,12 +486,12 @@ fun NovaCraftApp(
         }
     }
 
-    // Background auto-save every 25 seconds while playing
-    LaunchedEffect(currentScreen, activeWorldData) {
+    // Background auto-save every 25 seconds while playing (non-blocking IO thread)
+    LaunchedEffect(currentScreen, activeWorldData != null) {
         if (currentScreen == AppScreen.IN_GAME) {
             while (isActive) {
                 delay(25_000L)
-                saveCurrentWorld()
+                saveCurrentWorld(async = true)
             }
         }
     }
@@ -589,7 +595,9 @@ fun NovaCraftApp(
         onDispose {
             if (coord != null) {
                 world.containers.setChestOpen(coord.first, coord.second, coord.third, false, world)
-                GameSoundEngine.play(GameSound.CHEST_CLOSE)
+                if (currentScreen == AppScreen.IN_GAME) {
+                    GameSoundEngine.play(GameSound.CHEST_CLOSE)
+                }
             }
         }
     }

@@ -77,7 +77,8 @@ object InventoryHelper {
         for (i in hotbar.indices) {
             if (hotbar[i].isEmpty) {
                 val add = minOf(remaining, maxStack)
-                hotbar[i] = ItemStack(type, add)
+                val dur = if (type.maxDurability > 0) incoming.durability.coerceIn(1, type.maxDurability) else 0
+                hotbar[i] = ItemStack(type, add, dur)
                 remaining -= add
                 if (remaining <= 0) return true
             }
@@ -86,12 +87,45 @@ object InventoryHelper {
         for (i in main.indices) {
             if (main[i].isEmpty) {
                 val add = minOf(remaining, maxStack)
-                main[i] = ItemStack(type, add)
+                val dur = if (type.maxDurability > 0) incoming.durability.coerceIn(1, type.maxDurability) else 0
+                main[i] = ItemStack(type, add, dur)
                 remaining -= add
                 if (remaining <= 0) return true
             }
         }
         return remaining < incoming.count
+    }
+
+    /**
+     * Returns true only if the ENTIRE [incoming] stack can fit into [hotbar] + [main]
+     * without overflowing or discarding any items.
+     */
+    fun canFitStack(
+        hotbar: List<ItemStack>,
+        main: List<ItemStack>,
+        incoming: ItemStack
+    ): Boolean {
+        if (incoming.isEmpty) return true
+        var remaining = incoming.count
+        val type = incoming.type
+        val maxStack = type.maxStackSize
+        for (s in hotbar) {
+            if (s.isEmpty) {
+                remaining -= maxStack
+            } else if (s.type == type && s.count < maxStack) {
+                remaining -= (maxStack - s.count)
+            }
+            if (remaining <= 0) return true
+        }
+        for (s in main) {
+            if (s.isEmpty) {
+                remaining -= maxStack
+            } else if (s.type == type && s.count < maxStack) {
+                remaining -= (maxStack - s.count)
+            }
+            if (remaining <= 0) return true
+        }
+        return remaining <= 0
     }
 
     fun addToContainer(slots: MutableList<ItemStack>, incoming: ItemStack): ItemStack {
@@ -112,12 +146,14 @@ object InventoryHelper {
         for (i in slots.indices) {
             if (slots[i].isEmpty) {
                 val add = minOf(remaining, maxStack)
-                slots[i] = ItemStack(type, add)
+                val dur = if (type.maxDurability > 0) incoming.durability.coerceIn(1, type.maxDurability) else 0
+                slots[i] = ItemStack(type, add, dur)
                 remaining -= add
                 if (remaining <= 0) return ItemStack.EMPTY
             }
         }
-        return if (remaining > 0) ItemStack(type, remaining) else ItemStack.EMPTY
+        val remDur = if (type.maxDurability > 0) incoming.durability.coerceIn(1, type.maxDurability) else 0
+        return if (remaining > 0) ItemStack(type, remaining, remDur) else ItemStack.EMPTY
     }
 
     fun countAvailable(
