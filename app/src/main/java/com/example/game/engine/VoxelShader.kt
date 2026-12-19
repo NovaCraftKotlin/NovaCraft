@@ -261,12 +261,10 @@ class VoxelShader {
     fun buildBreakingCrackEntityVertices(stage: Int): FloatBuffer? {
         ensureGeometryBuffers()
         val buf = crackCubeBuffer ?: return null
-        if (crackEntityBuffer == null) {
-            crackEntityBuffer = ByteBuffer.allocateDirect(36 * Chunk.ENTITY_FLOATS_PER_VERTEX * 4)
-                .order(ByteOrder.nativeOrder())
-                .asFloatBuffer()
-        }
-        val out = crackEntityBuffer!!
+        val out = crackEntityBuffer ?: ByteBuffer.allocateDirect(36 * Chunk.ENTITY_FLOATS_PER_VERTEX * 4)
+            .order(ByteOrder.nativeOrder())
+            .asFloatBuffer()
+            .also { crackEntityBuffer = it }
         val clampedStage = stage.coerceIn(0, 9)
         val tileIndex = TextureAtlas.TILE_CRACK_START + clampedStage
         val uv = TextureAtlas.getTileUV(tileIndex)

@@ -117,6 +117,12 @@ class PlayerModelRenderer {
         GLES20.glUniform1i(shader.uTextureLoc, 0)
 
         // Base player transform at feet (posX, posY, posZ), facing player.yaw (+Z when yaw=0)
+        val crouch = player.crouchBlend.coerceIn(0f, 1f)
+        val crouchDrop = 2.6f * P * crouch
+        val torsoLeanDeg = 24f * crouch
+        val hipShiftZ = -2.2f * P * crouch
+        val armLeanZ = 2.1f * P * crouch
+
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.translateM(modelMatrix, 0, player.posX, player.posY, player.posZ)
         Matrix.rotateM(modelMatrix, 0, -player.yaw, 0f, 1f, 0f)
@@ -124,14 +130,16 @@ class PlayerModelRenderer {
         // 1. Torso (12*P to 24*P -> center 18*P)
         torsoBuffer?.let { buf ->
             Matrix.setIdentityM(partMatrix, 0)
-            Matrix.translateM(partMatrix, 0, 0f, 18f * P, 0f)
+            Matrix.translateM(partMatrix, 0, 0f, 12f * P - crouchDrop, hipShiftZ)
+            Matrix.rotateM(partMatrix, 0, torsoLeanDeg, 1f, 0f, 0f)
+            Matrix.translateM(partMatrix, 0, 0f, 6f * P, 0f)
             drawPart(shader, vpMatrix, partMatrix, buf, sunDir, skyL, blkL)
         }
 
         // 2. Head (pivot at neck 24*P, center +4*P above neck)
         headBuffer?.let { buf ->
             Matrix.setIdentityM(partMatrix, 0)
-            Matrix.translateM(partMatrix, 0, 0f, 24f * P, 0f)
+            Matrix.translateM(partMatrix, 0, 0f, 24f * P - crouchDrop - 1.2f * P * crouch, hipShiftZ + 4.8f * P * crouch)
             Matrix.rotateM(partMatrix, 0, -player.pitch.coerceIn(-75f, 75f), 1f, 0f, 0f)
             Matrix.translateM(partMatrix, 0, 0f, 4f * P, 0f)
             drawPart(shader, vpMatrix, partMatrix, buf, sunDir, skyL, blkL)
@@ -140,8 +148,8 @@ class PlayerModelRenderer {
         // 3. Left Arm (+X = +6*P, shoulder pivot at y = 22*P, center offset -4*P)
         leftArmBuffer?.let { buf ->
             Matrix.setIdentityM(partMatrix, 0)
-            Matrix.translateM(partMatrix, 0, 6f * P, 22f * P, 0f)
-            Matrix.rotateM(partMatrix, 0, walkSwing, 1f, 0f, 0f)
+            Matrix.translateM(partMatrix, 0, 6f * P, 22f * P - crouchDrop, hipShiftZ + armLeanZ)
+            Matrix.rotateM(partMatrix, 0, walkSwing + 18f * crouch, 1f, 0f, 0f)
             Matrix.rotateM(partMatrix, 0, idleSway, 0f, 0f, 1f)
             Matrix.translateM(partMatrix, 0, 0f, -4f * P, 0f)
             drawPart(shader, vpMatrix, partMatrix, buf, sunDir, skyL, blkL)
@@ -150,8 +158,8 @@ class PlayerModelRenderer {
         // 4. Right Arm (-X = -6*P, shoulder pivot at y = 22*P, center offset -4*P) + Held Block
         rightArmBuffer?.let { buf ->
             Matrix.setIdentityM(partMatrix, 0)
-            Matrix.translateM(partMatrix, 0, -6f * P, 22f * P, 0f)
-            Matrix.rotateM(partMatrix, 0, -walkSwing - swingSin * 75f + holdTilt, 1f, 0f, 0f)
+            Matrix.translateM(partMatrix, 0, -6f * P, 22f * P - crouchDrop, hipShiftZ + armLeanZ)
+            Matrix.rotateM(partMatrix, 0, -walkSwing - swingSin * 75f + holdTilt + 18f * crouch, 1f, 0f, 0f)
             Matrix.rotateM(partMatrix, 0, -idleSway + swingSin * 18f, 0f, 0f, 1f)
             Matrix.translateM(partMatrix, 0, 0f, -4f * P, 0f)
             drawPart(shader, vpMatrix, partMatrix, buf, sunDir, skyL, blkL)
@@ -193,15 +201,15 @@ class PlayerModelRenderer {
         legBuffer?.let { buf ->
             // Left leg (+X = +2*P)
             Matrix.setIdentityM(partMatrix, 0)
-            Matrix.translateM(partMatrix, 0, 2f * P, 12f * P, 0f)
-            Matrix.rotateM(partMatrix, 0, -walkSwing, 1f, 0f, 0f)
+            Matrix.translateM(partMatrix, 0, 2f * P, 12f * P - crouchDrop * 0.45f, hipShiftZ)
+            Matrix.rotateM(partMatrix, 0, -walkSwing - 8f * crouch, 1f, 0f, 0f)
             Matrix.translateM(partMatrix, 0, 0f, -6f * P, 0f)
             drawPart(shader, vpMatrix, partMatrix, buf, sunDir, skyL, blkL)
 
             // Right leg (-X = -2*P)
             Matrix.setIdentityM(partMatrix, 0)
-            Matrix.translateM(partMatrix, 0, -2f * P, 12f * P, 0f)
-            Matrix.rotateM(partMatrix, 0, walkSwing, 1f, 0f, 0f)
+            Matrix.translateM(partMatrix, 0, -2f * P, 12f * P - crouchDrop * 0.45f, hipShiftZ)
+            Matrix.rotateM(partMatrix, 0, walkSwing + 8f * crouch, 1f, 0f, 0f)
             Matrix.translateM(partMatrix, 0, 0f, -6f * P, 0f)
             drawPart(shader, vpMatrix, partMatrix, buf, sunDir, skyL, blkL)
         }

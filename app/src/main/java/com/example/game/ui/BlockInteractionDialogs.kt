@@ -2,7 +2,9 @@ package com.example.game.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -411,6 +413,49 @@ fun ChestDialog(
                                 color = McColors.TextMuted,
                                 maxLines = 1
                             )
+                            if (chestSlots.any { !it.isEmpty }) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .background(McColors.OuterBorder)
+                                        .padding(1.5.dp)
+                                        .background(McColors.DarkBtnBase)
+                                        .clickable {
+                                            val nextChest = chestSlots.toMutableList()
+                                            val nextHotbar = hotbarSlots.toMutableList()
+                                            val nextMain = mainInventorySlots.toMutableList()
+                                            var movedAny = false
+                                            for (i in nextChest.indices) {
+                                                val st = nextChest[i]
+                                                if (!st.isEmpty && InventoryHelper.canFitStack(nextHotbar, nextMain, st)) {
+                                                    InventoryHelper.addStack(nextHotbar, nextMain, st)
+                                                    nextChest[i] = ItemStack.EMPTY
+                                                    movedAny = true
+                                                }
+                                            }
+                                            if (movedAny) {
+                                                chestSlots = nextChest
+                                                containers.setAllChestSlots(chestX, chestY, chestZ, nextChest)
+                                                onUpdateInventory(nextHotbar, nextMain)
+                                                selected = null
+                                                GameSoundEngine.play(GameSound.ITEM_PICKUP)
+                                            }
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        .testTag("chest_take_all_button"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Take All",
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Black,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = McColors.TextLight,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                             Spacer(modifier = Modifier.width(4.dp))
                             MinecraftCloseButton(
                                 onClick = onDismiss,
@@ -534,6 +579,8 @@ fun CraftingTableDialog(
 ) {
     var craftGrid by remember { mutableStateOf(List(9) { ItemStack.EMPTY }) }
     var selected by remember { mutableStateOf<CraftSelection?>(null) }
+    var craftStatus by remember { mutableStateOf<String?>(null) }
+    val gridClosedFlushed = remember { booleanArrayOf(false) }
 
     val latestHotbar by rememberUpdatedState(hotbarSlots)
     val latestMain by rememberUpdatedState(mainInventorySlots)
@@ -542,12 +589,17 @@ fun CraftingTableDialog(
 
     val matchedRecipe = remember(craftGrid) { CraftingRecipes.findMatch(craftGrid) }
 
-    fun returnGridToInventory() {
+    fun returnGridToInventory(markClosed: Boolean = false) {
+        if (gridClosedFlushed[0]) return
         val current = latestGrid
-        if (current.all { it.isEmpty }) return
+        if (current.all { it.isEmpty }) {
+            if (markClosed) gridClosedFlushed[0] = true
+            return
+        }
         val nextHotbar = latestHotbar.toMutableList()
         val nextMain = latestMain.toMutableList()
         val remaining = MutableList(9) { ItemStack.EMPTY }
+        var hadLeftover = false
         for (i in current.indices) {
             val st = current[i]
             if (!st.isEmpty) {
@@ -555,26 +607,36 @@ fun CraftingTableDialog(
                     InventoryHelper.addStack(nextHotbar, nextMain, st)
                 } else {
                     remaining[i] = st
+                    hadLeftover = true
                 }
             }
         }
         craftGrid = remaining
         latestUpdateInventory(nextHotbar, nextMain)
+        if (hadLeftover) {
+            craftStatus = "Inventory full — some items remain"
+        } else {
+            craftStatus = null
+        }
+        if (markClosed) {
+            gridClosedFlushed[0] = true
+        }
     }
 
     // Flush items back to inventory even when dismissed via Android system BackHandler
     DisposableEffect(Unit) {
         onDispose {
-            returnGridToInventory()
+            returnGridToInventory(markClosed = true)
         }
     }
 
     fun handleClose() {
-        returnGridToInventory()
+        returnGridToInventory(markClosed = true)
         onDismiss()
     }
 
     fun handleSlotClick(target: CraftSelection) {
+        craftStatus = null
         val prev = selected
         val nextHotbar = hotbarSlots.toMutableList()
         val nextMain = mainInventorySlots.toMutableList()
@@ -625,26 +687,40 @@ fun CraftingTableDialog(
         selected = null
     }
 
-    fun handleCraftResultClick() {
+    fun handleCraftResultClick(craftAll: Boolean = false) {
         val recipe = matchedRecipe ?: return
         val nextHotbar = hotbarSlots.toMutableList()
         val nextMain = mainInventorySlots.toMutableList()
-        // Never consume ingredients if the player's inventory cannot hold the entire crafted result
-        if (!InventoryHelper.canFitStack(nextHotbar, nextMain, recipe.result)) return
-
         val nextGrid = craftGrid.toMutableList()
-        for (i in 0 until 9) {
-            val st = nextGrid[i]
-            if (!st.isEmpty) {
-                val left = st.count - 1
-                nextGrid[i] = if (left <= 0) ItemStack.EMPTY else st.copy(count = left)
-            }
+
+        val maxRounds = if (craftAll) {
+            nextGrid.filter { !it.isEmpty }.minOfOrNull { it.count } ?: 0
+        } else {
+            1
         }
-        InventoryHelper.addStack(nextHotbar, nextMain, recipe.result.copy())
-        craftGrid = nextGrid
-        onUpdateInventory(nextHotbar, nextMain)
-        selected = null
-        GameSoundEngine.play(GameSound.CRAFT_SUCCESS)
+        var craftedCount = 0
+        repeat(maxRounds) {
+            if (!InventoryHelper.canFitStack(nextHotbar, nextMain, recipe.result)) {
+                craftStatus = if (craftedCount == 0) "Inventory full!" else "Crafted ${craftedCount * recipe.result.count} (bag full)"
+                return@repeat
+            }
+            for (i in 0 until 9) {
+                val st = nextGrid[i]
+                if (!st.isEmpty) {
+                    val left = st.count - 1
+                    nextGrid[i] = if (left <= 0) ItemStack.EMPTY else st.copy(count = left)
+                }
+            }
+            InventoryHelper.addStack(nextHotbar, nextMain, recipe.result.copy())
+            craftedCount++
+        }
+        if (craftedCount > 0) {
+            craftGrid = nextGrid
+            onUpdateInventory(nextHotbar, nextMain)
+            selected = null
+            craftStatus = "Crafted ${craftedCount * recipe.result.count}x ${recipe.result.type.displayName}"
+            GameSoundEngine.play(GameSound.CRAFT_SUCCESS)
+        }
     }
 
     fun handleQuickFillRecipe(recipe: CraftingRecipe) {
@@ -654,6 +730,7 @@ fun CraftingTableDialog(
             if (!st.isEmpty && InventoryHelper.canFitStack(nextHotbar, nextMain, st)) {
                 InventoryHelper.addStack(nextHotbar, nextMain, st)
             } else if (!st.isEmpty) {
+                craftStatus = "Inventory full — clear grid first"
                 return
             }
         }
@@ -664,7 +741,7 @@ fun CraftingTableDialog(
                 for (req in recipe.pattern) {
                     if (req == null) continue
                     val taken = takeOneMatching(nextHotbar, nextMain) { req.matches(it) }
-                    if (taken != null && idx < 9) nextGrid[idx++] = ItemStack(taken, 1)
+                    if (taken != null && idx < 9) nextGrid[idx++] = ItemStack.of(taken, 1)
                 }
             } else {
                 for (r in 0 until recipe.height) {
@@ -672,11 +749,12 @@ fun CraftingTableDialog(
                         val req = recipe.pattern[r * recipe.width + c] ?: continue
                         val taken = takeOneMatching(nextHotbar, nextMain) { req.matches(it) }
                         if (taken != null) {
-                            nextGrid[r * 3 + c] = ItemStack(taken, 1)
+                            nextGrid[r * 3 + c] = ItemStack.of(taken, 1)
                         }
                     }
                 }
             }
+            craftStatus = "Tap result to craft ${recipe.result.type.displayName}"
         }
         craftGrid = nextGrid
         onUpdateInventory(nextHotbar, nextMain)
@@ -876,30 +954,70 @@ fun CraftingTableDialog(
                                                 isSelected = matchedRecipe != null,
                                                 highlightColor = McColors.EmeraldGlow,
                                                 backgroundTint = if (!resultStack.isEmpty) Color(0xFF23421D) else McColors.SlotBg,
-                                                onClick = { handleCraftResultClick() },
+                                                onClick = { handleCraftResultClick(craftAll = false) },
                                                 modifier = Modifier.testTag("craft_result_slot")
                                             )
-                                            if (craftGrid.any { !it.isEmpty }) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .minimumInteractiveComponentSize()
-                                                        .background(McColors.OuterBorder)
-                                                        .padding(1.dp)
-                                                        .background(McColors.DarkBtnBase)
-                                                        .clickable { returnGridToInventory() }
-                                                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Text(
-                                                        text = "Clear",
-                                                        fontSize = 9.5.sp,
-                                                        fontWeight = FontWeight.Black,
-                                                        fontFamily = FontFamily.Monospace,
-                                                        color = McColors.TextLight
-                                                    )
+                                            val canCraftMultiple = matchedRecipe != null &&
+                                                (craftGrid.filter { !it.isEmpty }.minOfOrNull { it.count } ?: 0) > 1
+                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                if (canCraftMultiple) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .minimumInteractiveComponentSize()
+                                                            .background(McColors.OuterBorder)
+                                                            .padding(1.dp)
+                                                            .background(McColors.GreenBase)
+                                                            .clickable { handleCraftResultClick(craftAll = true) }
+                                                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                                                            .testTag("craft_all_button"),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Text(
+                                                            text = "Max",
+                                                            fontSize = 9.5.sp,
+                                                            fontWeight = FontWeight.Black,
+                                                            fontFamily = FontFamily.Monospace,
+                                                            color = Color.White
+                                                        )
+                                                    }
+                                                }
+                                                if (craftGrid.any { !it.isEmpty }) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .minimumInteractiveComponentSize()
+                                                            .background(McColors.OuterBorder)
+                                                            .padding(1.dp)
+                                                            .background(McColors.DarkBtnBase)
+                                                            .clickable { returnGridToInventory(markClosed = false) }
+                                                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Text(
+                                                            text = "Clear",
+                                                            fontSize = 9.5.sp,
+                                                            fontWeight = FontWeight.Black,
+                                                            fontFamily = FontFamily.Monospace,
+                                                            color = McColors.TextLight
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
+                                    }
+
+                                    craftStatus?.let { status ->
+                                        Text(
+                                            text = status,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = if (status.contains("full", ignoreCase = true)) {
+                                                Color(0xFFFF9A95)
+                                            } else {
+                                                Color(0xFF9DF284)
+                                            },
+                                            modifier = Modifier.padding(top = 2.dp)
+                                        )
                                     }
 
                                     Spacer(modifier = Modifier.height(6.dp))
@@ -963,6 +1081,26 @@ private fun RecipeBookPanel(
     onSelectRecipe: (CraftingRecipe) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val filters = listOf("All", "Ready", "Redstone", "Tools", "Build", "Utility")
+    var selectedFilter by remember { mutableStateOf("All") }
+
+    val craftableFlags = remember(hotbarSlots, mainInventorySlots) {
+        CraftingRecipes.ALL_RECIPES.associate { recipe ->
+            recipe.id to CraftingRecipes.canCraftFromInventory(recipe, hotbarSlots, mainInventorySlots)
+        }
+    }
+    val visibleRecipes = remember(selectedFilter, craftableFlags) {
+        CraftingRecipes.ALL_RECIPES
+            .filter { recipe ->
+                when (selectedFilter) {
+                    "All" -> true
+                    "Ready" -> craftableFlags[recipe.id] == true
+                    else -> recipe.category.equals(selectedFilter, ignoreCase = true)
+                }
+            }
+            .sortedByDescending { craftableFlags[it.id] == true }
+    }
+
     MinecraftInsetBox(
         backgroundColor = McColors.DarkInsetBg,
         bevelWidth = 1.5.dp,
@@ -974,60 +1112,113 @@ private fun RecipeBookPanel(
                 .padding(5.dp)
         ) {
             MinecraftOreSectionTitle(
-                text = "RECIPES",
+                text = "RECIPES (${visibleRecipes.count { craftableFlags[it.id] == true }})",
                 accentColor = McColors.EmeraldGlow
             )
-            Spacer(modifier = Modifier.height(6.dp))
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-                contentPadding = PaddingValues(bottom = 2.dp)
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                items(CraftingRecipes.ALL_RECIPES) { recipe ->
-                    val canCraft = CraftingRecipes.canCraftFromInventory(recipe, hotbarSlots, mainInventorySlots)
-                    Row(
+                filters.forEach { filter ->
+                    val active = selectedFilter == filter
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .background(if (canCraft) Color(0xFF23421D) else Color(0xFF1F2126))
-                            .drawBehind {
-                                val bw = 1.5.dp.toPx()
-                                val topClr = if (canCraft) McColors.EmeraldGlow.copy(alpha = 0.85f) else McColors.SlotHighlight.copy(alpha = 0.55f)
-                                drawRect(color = topClr, size = Size(size.width, bw))
-                                drawRect(color = topClr, size = Size(bw, size.height))
-                                drawRect(
-                                    color = McColors.SlotShadow,
-                                    topLeft = Offset(0f, size.height - bw),
-                                    size = Size(size.width, bw)
-                                )
-                                drawRect(
-                                    color = McColors.SlotShadow,
-                                    topLeft = Offset(size.width - bw, 0f),
-                                    size = Size(bw, size.height)
-                                )
+                            .minimumInteractiveComponentSize()
+                            .clickable {
+                                GameSoundEngine.play(GameSound.UI_CLICK)
+                                selectedFilter = filter
                             }
-                            .clickable(enabled = canCraft) { onSelectRecipe(recipe) }
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
-                            .alpha(if (canCraft) 1f else 0.65f)
-                            .testTag("recipe_${recipe.id}"),
-                        verticalAlignment = Alignment.CenterVertically
+                            .testTag("recipe_filter_${filter.lowercase()}"),
+                        contentAlignment = Alignment.Center
                     ) {
-                        IsometricBlockIcon(block = recipe.result.type, size = 24.dp)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Column(modifier = Modifier.weight(1f)) {
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 30.dp)
+                                .background(if (active) McColors.GreenBase else Color(0xFF282A31))
+                                .border(
+                                    1.dp,
+                                    if (active) McColors.EmeraldGlow else Color(0xFF474A54)
+                                )
+                                .padding(horizontal = 7.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Text(
-                                text = recipe.result.type.displayName,
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.Bold,
+                                text = filter,
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.Black,
                                 fontFamily = FontFamily.Monospace,
-                                color = if (canCraft) Color(0xFFEAFFE5) else McColors.TextMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = if (active) Color.White else McColors.TextMuted,
+                                maxLines = 1
                             )
-                            if (recipe.result.count > 1) {
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(5.dp))
+            if (visibleRecipes.isEmpty()) {
+                Text(
+                    text = "Gather materials to unlock ready recipes.",
+                    fontSize = 9.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = McColors.TextMuted,
+                    modifier = Modifier.padding(6.dp)
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    contentPadding = PaddingValues(bottom = 2.dp)
+                ) {
+                    items(visibleRecipes, key = { it.id }) { recipe ->
+                        val canCraft = craftableFlags[recipe.id] == true
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .background(if (canCraft) Color(0xFF23421D) else Color(0xFF1F2126))
+                                .drawBehind {
+                                    val bw = 1.5.dp.toPx()
+                                    val topClr = if (canCraft) McColors.EmeraldGlow.copy(alpha = 0.85f) else McColors.SlotHighlight.copy(alpha = 0.55f)
+                                    drawRect(color = topClr, size = Size(size.width, bw))
+                                    drawRect(color = topClr, size = Size(bw, size.height))
+                                    drawRect(
+                                        color = McColors.SlotShadow,
+                                        topLeft = Offset(0f, size.height - bw),
+                                        size = Size(size.width, bw)
+                                    )
+                                    drawRect(
+                                        color = McColors.SlotShadow,
+                                        topLeft = Offset(size.width - bw, 0f),
+                                        size = Size(bw, size.height)
+                                    )
+                                }
+                                .clickable(enabled = canCraft) { onSelectRecipe(recipe) }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                .alpha(if (canCraft) 1f else 0.65f)
+                                .testTag("recipe_${recipe.id}"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IsometricBlockIcon(block = recipe.result.type, size = 24.dp)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "x${recipe.result.count}",
-                                    fontSize = 8.5.sp,
+                                    text = recipe.result.type.displayName,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = if (canCraft) Color(0xFFEAFFE5) else McColors.TextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = buildString {
+                                        if (recipe.result.count > 1) append("x${recipe.result.count} · ")
+                                        append(recipe.category)
+                                    },
+                                    fontSize = 8.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = if (canCraft) Color(0xFF9DF284) else McColors.TextSubtle,
                                     maxLines = 1
@@ -1089,6 +1280,8 @@ fun FurnaceDialog(
 ) {
     var pollTick by remember { mutableIntStateOf(0) }
     var selected by remember { mutableStateOf<FurnaceSelection?>(null) }
+    var showSmeltGuide by remember { mutableStateOf(false) }
+    var furnaceStatus by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(furnaceX, furnaceY, furnaceZ) {
         while (true) {
@@ -1100,20 +1293,40 @@ fun FurnaceDialog(
     @Suppress("UNUSED_EXPRESSION")
     pollTick
     val furnaceState: FurnaceState = containers.getFurnaceState(furnaceX, furnaceY, furnaceZ)
+    val predictedResult = if (!furnaceState.input.isEmpty) containers.smeltingResultFor(furnaceState.input.type) else null
+    val selectedStack = selected?.let { sel ->
+        when (sel.type) {
+            FurnaceSourceType.INPUT -> furnaceState.input
+            FurnaceSourceType.FUEL -> furnaceState.fuel
+            FurnaceSourceType.OUTPUT -> furnaceState.output
+            FurnaceSourceType.MAIN -> mainInventorySlots.getOrElse(sel.index) { ItemStack.EMPTY }
+            FurnaceSourceType.HOTBAR -> hotbarSlots.getOrElse(sel.index) { ItemStack.EMPTY }
+        }
+    }
+    val highlightInputValid = selectedStack != null && !selectedStack.isEmpty &&
+        containers.smeltingResultFor(selectedStack.type) != null
+    val highlightFuelValid = selectedStack != null && !selectedStack.isEmpty &&
+        containers.fuelDurationSec(selectedStack.type) > 0f
 
     fun handleSlotClick(target: FurnaceSelection) {
+        furnaceStatus = null
         val nextHotbar = hotbarSlots.toMutableList()
         val nextMain = mainInventorySlots.toMutableList()
 
         // Allow collecting smelted output whenever tapped, even if another slot was previously selected
         if (target.type == FurnaceSourceType.OUTPUT) {
             val outStack = furnaceState.output
-            if (!outStack.isEmpty && InventoryHelper.canFitStack(nextHotbar, nextMain, outStack)) {
-                InventoryHelper.addStack(nextHotbar, nextMain, outStack)
-                containers.updateFurnaceState(furnaceX, furnaceY, furnaceZ) {
-                    it.copy(output = ItemStack.EMPTY)
+            if (!outStack.isEmpty) {
+                if (InventoryHelper.canFitStack(nextHotbar, nextMain, outStack)) {
+                    InventoryHelper.addStack(nextHotbar, nextMain, outStack)
+                    containers.updateFurnaceState(furnaceX, furnaceY, furnaceZ) {
+                        it.copy(output = ItemStack.EMPTY)
+                    }
+                    onUpdateInventory(nextHotbar, nextMain)
+                    GameSoundEngine.play(GameSound.ITEM_PICKUP)
+                } else {
+                    furnaceStatus = "Inventory full!"
                 }
-                onUpdateInventory(nextHotbar, nextMain)
             }
             selected = null
             return
@@ -1142,6 +1355,7 @@ fun FurnaceDialog(
         if (target.type == FurnaceSourceType.FUEL && !srcStack.isEmpty &&
             containers.fuelDurationSec(srcStack.type) <= 0f
         ) {
+            furnaceStatus = "${srcStack.type.displayName} cannot be used as fuel"
             selected = null
             return
         }
@@ -1238,17 +1452,43 @@ fun FurnaceDialog(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Furnace",
+                                text = if (showSmeltGuide) "Smelt & Fuel Guide" else "Furnace",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Black,
                                 fontFamily = FontFamily.Monospace,
                                 color = McHeaderText,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .background(McColors.OuterBorder)
+                                    .padding(1.5.dp)
+                                    .background(if (showSmeltGuide) Color(0xFF8C4C16) else McColors.DarkBtnBase)
+                                    .clickable { showSmeltGuide = !showSmeltGuide }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    .testTag("toggle_smelt_guide_button"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (showSmeltGuide) "Oven" else "Guide",
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = McColors.TextLight,
+                                    maxLines = 1
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (furnaceState.isBurning) "LIT" else "IDLE",
-                                fontSize = 10.sp,
+                                text = if (furnaceState.isBurning) {
+                                    "LIT ${kotlin.math.ceil(furnaceState.burnTimeSec).toInt()}s"
+                                } else {
+                                    "IDLE"
+                                },
+                                fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Black,
                                 fontFamily = FontFamily.Monospace,
                                 color = if (furnaceState.isBurning) Color(0xFFFF9B42) else McColors.TextSubtle
@@ -1261,6 +1501,71 @@ fun FurnaceDialog(
                             )
                         }
 
+                        if (showSmeltGuide) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "SMELTING & BAKING (${BlockContainerManager.COOK_TIME_SEC.toInt()}s each)",
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = Color(0xFFFFB266)
+                                )
+                                containers.SMELT_RECIPES.forEach { recipe ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(Color(0xFF1F2126))
+                                            .border(1.dp, Color(0xFF3E414A))
+                                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        IsometricBlockIcon(block = recipe.input, size = 18.dp)
+                                        Text(
+                                            text = recipe.input.displayName,
+                                            fontSize = 10.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = McColors.TextLight,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = "→",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Black,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = Color(0xFFFF9B42)
+                                        )
+                                        IsometricBlockIcon(block = recipe.output, size = 18.dp)
+                                        Text(
+                                            text = recipe.output.displayName,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = Color(0xFF9DF284)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "FUELS: Coal (32s) · Logs/Planks/Doors (12s) · Fences/Gates (8s) · Wooden Tools (6s) · Sticks (4s)",
+                                    fontSize = 9.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = McColors.TextMuted,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(Color(0xFF1B1C20))
+                                        .border(1.dp, Color(0xFF3E414A))
+                                        .padding(8.dp)
+                                )
+                            }
+                        } else {
                         Column(
                             modifier = Modifier
                                 .weight(1f, fill = false)
@@ -1283,7 +1588,8 @@ fun FurnaceDialog(
                                     ItemSlotCell(
                                         stack = furnaceState.input,
                                         slotSize = slotSize,
-                                        isSelected = selected == FurnaceSelection(FurnaceSourceType.INPUT),
+                                        isSelected = selected == FurnaceSelection(FurnaceSourceType.INPUT) || highlightInputValid,
+                                        highlightColor = if (selected == FurnaceSelection(FurnaceSourceType.INPUT)) Color.White else McColors.EmeraldGlow,
                                         onClick = { handleSlotClick(FurnaceSelection(FurnaceSourceType.INPUT)) },
                                         modifier = Modifier.testTag("furnace_input_slot")
                                     )
@@ -1294,7 +1600,8 @@ fun FurnaceDialog(
                                     ItemSlotCell(
                                         stack = furnaceState.fuel,
                                         slotSize = slotSize,
-                                        isSelected = selected == FurnaceSelection(FurnaceSourceType.FUEL),
+                                        isSelected = selected == FurnaceSelection(FurnaceSourceType.FUEL) || highlightFuelValid,
+                                        highlightColor = if (selected == FurnaceSelection(FurnaceSourceType.FUEL)) Color.White else Color(0xFFFF9B42),
                                         onClick = { handleSlotClick(FurnaceSelection(FurnaceSourceType.FUEL)) },
                                         modifier = Modifier.testTag("furnace_fuel_slot")
                                     )
@@ -1308,7 +1615,7 @@ fun FurnaceDialog(
                                 ) {
                                     MinecraftBlockyArrow(
                                         progress = furnaceState.cookRatio,
-                                        fillColor = Color.White,
+                                        fillColor = if (furnaceState.isBurning) Color(0xFFFFD166) else Color.White,
                                         modifier = Modifier.size(
                                             width = if (slotSize < 32.dp) 28.dp else 38.dp,
                                             height = if (slotSize < 32.dp) 18.dp else 22.dp
@@ -1321,6 +1628,15 @@ fun FurnaceDialog(
                                             fontWeight = FontWeight.Bold,
                                             fontFamily = FontFamily.Monospace,
                                             color = McHeaderText
+                                        )
+                                    } else if (!furnaceState.input.isEmpty) {
+                                        Text(
+                                            text = if (predictedResult != null) "→ ${predictedResult.displayName}" else "Invalid input",
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = if (predictedResult != null) Color(0xFF9DF284) else Color(0xFFFF9A95),
+                                            maxLines = 1
                                         )
                                     }
                                 }
@@ -1335,6 +1651,17 @@ fun FurnaceDialog(
                                     backgroundTint = if (!furnaceState.output.isEmpty) Color(0xFF23421D) else McColors.SlotBg,
                                     onClick = { handleSlotClick(FurnaceSelection(FurnaceSourceType.OUTPUT)) },
                                     modifier = Modifier.testTag("furnace_output_slot")
+                                )
+                            }
+
+                            furnaceStatus?.let { msg ->
+                                Text(
+                                    text = msg,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = Color(0xFFFF9A95),
+                                    modifier = Modifier.padding(top = 3.dp)
                                 )
                             }
 
@@ -1382,6 +1709,7 @@ fun FurnaceDialog(
                                     )
                                 }
                             }
+                        }
                         }
                     }
                 }

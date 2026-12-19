@@ -230,16 +230,24 @@ class BlockContainerManager {
     // FURNACE SMELTING & FUEL SIMULATION
     // ========================================================================
 
-    fun smeltingResultFor(input: BlockType): BlockType? = when (input) {
-        BlockType.IRON_ORE -> BlockType.IRON_INGOT
-        BlockType.GOLD_ORE -> BlockType.GOLD_INGOT
-        BlockType.DIAMOND_ORE -> BlockType.DIAMOND
-        BlockType.COAL_ORE -> BlockType.COAL
-        BlockType.SAND -> BlockType.GLASS
-        BlockType.COBBLESTONE -> BlockType.STONE
-        BlockType.OAK_WOOD, BlockType.BIRCH_LOG, BlockType.SPRUCE_LOG, BlockType.DARK_OAK_LOG -> BlockType.COAL
-        else -> null
-    }
+    data class SmeltRecipe(val input: BlockType, val output: BlockType)
+
+    val SMELT_RECIPES: List<SmeltRecipe> = listOf(
+        SmeltRecipe(BlockType.IRON_ORE, BlockType.IRON_INGOT),
+        SmeltRecipe(BlockType.GOLD_ORE, BlockType.GOLD_INGOT),
+        SmeltRecipe(BlockType.DIAMOND_ORE, BlockType.DIAMOND),
+        SmeltRecipe(BlockType.COAL_ORE, BlockType.COAL),
+        SmeltRecipe(BlockType.SAND, BlockType.GLASS),
+        SmeltRecipe(BlockType.COBBLESTONE, BlockType.STONE),
+        SmeltRecipe(BlockType.DIRT, BlockType.BRICK),
+        SmeltRecipe(BlockType.OAK_WOOD, BlockType.COAL),
+        SmeltRecipe(BlockType.BIRCH_LOG, BlockType.COAL),
+        SmeltRecipe(BlockType.SPRUCE_LOG, BlockType.COAL),
+        SmeltRecipe(BlockType.DARK_OAK_LOG, BlockType.COAL)
+    )
+
+    fun smeltingResultFor(input: BlockType): BlockType? =
+        SMELT_RECIPES.firstOrNull { it.input == input }?.output
 
     fun fuelDurationSec(fuel: BlockType): Float = when (fuel) {
         BlockType.COAL -> 32.0f
@@ -247,6 +255,8 @@ class BlockContainerManager {
         BlockType.WOOD_PLANKS, BlockType.BIRCH_PLANKS, BlockType.SPRUCE_PLANKS, BlockType.DARK_OAK_PLANKS,
         BlockType.CRAFTING_TABLE, BlockType.CHEST, BlockType.BOOKSHELF,
         BlockType.OAK_DOOR, BlockType.OAK_TRAPDOOR -> 12.0f
+        BlockType.OAK_FENCE, BlockType.OAK_FENCE_GATE -> 8.0f
+        BlockType.WOODEN_PICKAXE, BlockType.WOODEN_SWORD -> 6.0f
         BlockType.STICK -> 4.0f
         else -> 0f
     }
@@ -437,7 +447,17 @@ class BlockContainerManager {
                     val x = parts[0].toIntOrNull() ?: continue
                     val y = parts[1].toIntOrNull() ?: continue
                     val z = parts[2].toIntOrNull() ?: continue
-                    furnaces[pack(x, y, z)] = st
+                    val safeBurn = if (st.burnTimeSec.isFinite()) st.burnTimeSec.coerceAtLeast(0f) else 0f
+                    val safeMaxBurn = if (st.maxBurnTimeSec.isFinite()) st.maxBurnTimeSec.coerceAtLeast(0f) else 0f
+                    val safeCook = if (st.cookProgressSec.isFinite()) st.cookProgressSec.coerceIn(0f, COOK_TIME_SEC) else 0f
+                    furnaces[pack(x, y, z)] = FurnaceState(
+                        input = st.input.normalized(),
+                        fuel = st.fuel.normalized(),
+                        output = st.output.normalized(),
+                        burnTimeSec = safeBurn,
+                        maxBurnTimeSec = maxOf(safeMaxBurn, safeBurn),
+                        cookProgressSec = safeCook
+                    )
                 }
             }
             furnaceTickCounter++

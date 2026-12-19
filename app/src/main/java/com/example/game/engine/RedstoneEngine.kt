@@ -554,19 +554,23 @@ class RedstoneEngine {
     }
 
     private fun popUnsupportedNeighbors(sx: Int, sy: Int, sz: Int, world: VoxelWorld) {
-        // Above support (floor-mounted wire, repeaters, plates, torches, levers, buttons, doors)
-        val above = world.getBlock(sx, sy + 1, sz)
-        if (above == BlockType.REDSTONE || above == BlockType.REPEATER ||
-            above == BlockType.PRESSURE_PLATE || above == BlockType.OAK_DOOR
-        ) {
-            setWorldBlockInternal(world, sx, sy + 1, sz, BlockType.AIR)
-            if (above == BlockType.OAK_DOOR && world.getBlock(sx, sy + 2, sz) == BlockType.OAK_DOOR_TOP) {
-                doors.remove(pack(sx, sy + 1, sz))
-                setWorldBlockInternal(world, sx, sy + 2, sz, BlockType.AIR)
+        // Above support (floor-mounted wire, repeaters, plates, doors)
+        if (sy + 1 < Chunk.HEIGHT) {
+            val above = world.getBlock(sx, sy + 1, sz)
+            if (above == BlockType.REDSTONE || above == BlockType.REPEATER ||
+                above == BlockType.PRESSURE_PLATE || above == BlockType.OAK_DOOR
+            ) {
+                setWorldBlockInternal(world, sx, sy + 1, sz, BlockType.AIR)
+                if (above == BlockType.OAK_DOOR && sy + 2 < Chunk.HEIGHT &&
+                    world.getBlock(sx, sy + 2, sz) == BlockType.OAK_DOOR_TOP
+                ) {
+                    doors.remove(pack(sx, sy + 1, sz))
+                    setWorldBlockInternal(world, sx, sy + 2, sz, BlockType.AIR)
+                }
+                redstonePower.remove(pack(sx, sy + 1, sz))
+                repeaters.remove(pack(sx, sy + 1, sz))
+                pressurePlates.remove(pack(sx, sy + 1, sz))
             }
-            redstonePower.remove(pack(sx, sy + 1, sz))
-            repeaters.remove(pack(sx, sy + 1, sz))
-            pressurePlates.remove(pack(sx, sy + 1, sz))
         }
 
         for (f in BlockFacing.values()) {
@@ -641,12 +645,19 @@ class RedstoneEngine {
                 true
             }
             BlockType.REPEATER -> {
+                var newDelay = 1
                 synchronized(lock) {
                     val cur = repeaters[key] ?: RepeaterState()
-                    val nextDelay = if (cur.delayTicks >= 4) 1 else cur.delayTicks + 1
-                    repeaters[key] = cur.copy(delayTicks = nextDelay)
+                    newDelay = if (cur.delayTicks >= 4) 1 else cur.delayTicks + 1
+                    repeaters[key] = cur.copy(delayTicks = newDelay)
                 }
-                GameSoundEngine.playAt(GameSound.CLICK_LEVER, x + 0.5f, y + 0.5f, z + 0.5f, maxDistance = 14f, pitchJitter = 0.04f)
+                GameSoundEngine.playAt(
+                    GameSound.CLICK_LEVER,
+                    x + 0.5f, y + 0.5f, z + 0.5f,
+                    volumeScale = 0.78f + newDelay * 0.05f,
+                    maxDistance = 14f,
+                    pitchJitter = 0.03f
+                )
                 markChunkDirtyAt(world, x, z)
                 true
             }
@@ -710,13 +721,23 @@ class RedstoneEngine {
         var stateChanged = false
 
         synchronized(lock) {
-            // 1. Stone Buttons auto-release timer
-            for ((key, state) in buttons) {
+            // 1. Stone Buttons auto-release timer (prune stale entries if replaced externally)
+            val buttonKeys = buttons.keys.toList()
+            for (key in buttonKeys) {
+                val state = buttons[key] ?: continue
+                val bx = unpackX(key)
+                val by = unpackY(key)
+                val bz = unpackZ(key)
+                if (world.getBlock(bx, by, bz) != BlockType.STONE_BUTTON) {
+                    buttons.remove(key)
+                    stateChanged = true
+                    continue
+                }
                 if (state.isPressed) {
                     val next = state.timerSec - dt
                     if (next <= 0f) {
                         buttons[key] = state.copy(isPressed = false, timerSec = 0f)
-                        markChunkDirtyAt(world, unpackX(key), unpackZ(key))
+                        markChunkDirtyAt(world, bx, bz)
                         stateChanged = true
                     } else {
                         buttons[key] = state.copy(timerSec = next)
@@ -725,17 +746,28 @@ class RedstoneEngine {
             }
 
             // 2. Pressure Plates check player, cows & dropped items
-            for ((key, state) in pressurePlates) {
+            val plateKeys = pressurePlates.keys.toList()
+            for (key in plateKeys) {
+                val state = pressurePlates[key] ?: continue
                 val px = unpackX(key)
                 val py = unpackY(key)
                 val pz = unpackZ(key)
-                if (world.getBlock(px, py, pz) != BlockType.PRESSURE_PLATE) continue
+                if (world.getBlock(px, py, pz) != BlockType.PRESSURE_PLATE) {
+                    pressurePlates.remove(key)
+                    stateChanged = true
+                    continue
+                }
 
                 val hasEntity = isEntityOnPlate(px, py, pz, player, mobManager)
                 if (hasEntity) {
                     if (!state.isPressed) {
                         pressurePlates[key] = PressurePlateState(isPressed = true, releaseTimer = 0.30f)
-                        GameSoundEngine.play(GameSound.CLICK_BUTTON, volumeScale = 0.7f)
+                        GameSoundEngine.playAt(
+                            GameSound.CLICK_BUTTON,
+                            px + 0.5f, py + 0.1f, pz + 0.5f,
+                            volumeScale = 0.7f,
+                            maxDistance = 16f
+                        )
                         markChunkDirtyAt(world, px, pz)
                         stateChanged = true
                     } else if (state.releaseTimer < 0.30f) {
@@ -809,7 +841,9 @@ class RedstoneEngine {
                     tnt.velZ = 0f
                 }
                 val ny = tnt.posY + tnt.velY * dt
-                if (world.isBlockSolid(floor(tnt.posX).toInt(), floor(ny).toInt(), floor(tnt.posZ).toInt()) && tnt.velY <= 0f) {
+                if (ny < 0f) {
+                    exploded.add(tnt)
+                } else if (world.isBlockSolid(floor(tnt.posX).toInt(), floor(ny).toInt(), floor(tnt.posZ).toInt()) && tnt.velY <= 0f) {
                     tnt.posY = floor(ny) + 1.0f
                     tnt.velY = 0f
                 } else {
@@ -833,11 +867,24 @@ class RedstoneEngine {
                 val f = push.facing
                 if (player.posX + player.HALF_WIDTH > push.minX && player.posX - player.HALF_WIDTH < push.maxX &&
                     player.posZ + player.HALF_WIDTH > push.minZ && player.posZ - player.HALF_WIDTH < push.maxZ &&
-                    player.posY + player.PLAYER_HEIGHT > push.minY && player.posY < push.maxY
+                    player.posY + player.currentHeight > push.minY && player.posY < push.maxY
                 ) {
-                    player.posX += f.dx * 0.96f
-                    player.posY += f.dy * 0.96f
-                    player.posZ += f.dz * 0.96f
+                    val destX = player.posX + f.dx * 0.96f
+                    val destY = player.posY + f.dy * 0.96f
+                    val destZ = player.posZ + f.dz * 0.96f
+                    val collidesAtDest = world.collidesWithBox(
+                        destX - player.HALF_WIDTH,
+                        destY,
+                        destZ - player.HALF_WIDTH,
+                        destX + player.HALF_WIDTH,
+                        destY + player.currentHeight,
+                        destZ + player.HALF_WIDTH
+                    )
+                    if (!collidesAtDest) {
+                        player.posX = destX
+                        player.posY = destY
+                        player.posZ = destZ
+                    }
                     if (f == BlockFacing.UP) {
                         player.velY = maxOf(player.velY, 7.6f)
                         player.isOnGround = false

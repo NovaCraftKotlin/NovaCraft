@@ -285,13 +285,19 @@ object WorldSaveManager {
                     val key = keys.next()
                     try {
                         val fObj = furnacesObj.optJSONObject(key) ?: continue
+                        val rawBurn = fObj.optDouble("burn", 0.0).toFloat()
+                        val rawMaxBurn = fObj.optDouble("maxBurn", 0.0).toFloat()
+                        val rawCook = fObj.optDouble("cook", 0.0).toFloat()
+                        val safeBurn = if (rawBurn.isFinite()) rawBurn.coerceAtLeast(0f) else 0f
+                        val safeMaxBurn = if (rawMaxBurn.isFinite()) maxOf(rawMaxBurn.coerceAtLeast(0f), safeBurn) else safeBurn
+                        val safeCook = if (rawCook.isFinite()) rawCook.coerceIn(0f, BlockContainerManager.COOK_TIME_SEC) else 0f
                         furnacesMap[key] = FurnaceState(
                             input = decodeItemStack(fObj.optString("input", "")),
                             fuel = decodeItemStack(fObj.optString("fuel", "")),
                             output = decodeItemStack(fObj.optString("output", "")),
-                            burnTimeSec = fObj.optDouble("burn", 0.0).toFloat(),
-                            maxBurnTimeSec = fObj.optDouble("maxBurn", 0.0).toFloat(),
-                            cookProgressSec = fObj.optDouble("cook", 0.0).toFloat()
+                            burnTimeSec = safeBurn,
+                            maxBurnTimeSec = safeMaxBurn,
+                            cookProgressSec = safeCook
                         )
                     } catch (_: Exception) {
                     }

@@ -192,7 +192,14 @@ class GameRenderer(
                 if (world.redstoneEngine.isFenceGateOpenAt(hit.hitX, hit.hitY, hit.hitZ)) "Close Gate" else "Open Gate"
             BlockType.LEVER -> "Flip Lever"
             BlockType.STONE_BUTTON -> "Press Button"
-            BlockType.REPEATER -> "Set Delay"
+            BlockType.REPEATER -> {
+                val ticks = world.redstoneEngine.getRepeaterState(hit.hitX, hit.hitY, hit.hitZ)?.delayTicks ?: 1
+                "Set Delay ($ticks)"
+            }
+            BlockType.REDSTONE -> {
+                val pwr = world.redstoneEngine.getRedstonePowerLevel(hit.hitX, hit.hitY, hit.hitZ)
+                "Signal: $pwr/15"
+            }
             BlockType.CHEST -> "Open Chest"
             BlockType.CRAFTING_TABLE -> "Craft"
             BlockType.FURNACE, BlockType.FURNACE_LIT -> "Smelt"
@@ -211,28 +218,37 @@ class GameRenderer(
     fun placeBlockAt(hit: RaycastHit, block: BlockType) {
         triggerArmSwing()
 
-        // 1. Tapping a container block always opens it (even while holding items)
+        // While crouching with a placeable block, bypass container/mechanism interaction
+        // so players can attach redstone, repeaters, levers, or torches directly onto them.
+        val bypassInteract = player.isCrouching && block != BlockType.AIR && block.isPlaceable
         val hitBlock = world.getBlock(hit.hitX, hit.hitY, hit.hitZ)
-        when (hitBlock) {
-            BlockType.CHEST -> {
-                onOpenChest?.invoke(hit.hitX, hit.hitY, hit.hitZ)
-                return
+        if (!bypassInteract) {
+            // 1. Tapping a container block always opens it (even while holding items)
+            when (hitBlock) {
+                BlockType.CHEST -> {
+                    onOpenChest?.invoke(hit.hitX, hit.hitY, hit.hitZ)
+                    return
+                }
+                BlockType.CRAFTING_TABLE -> {
+                    onOpenCraftingTable?.invoke(hit.hitX, hit.hitY, hit.hitZ)
+                    return
+                }
+                BlockType.FURNACE, BlockType.FURNACE_LIT -> {
+                    onOpenFurnace?.invoke(hit.hitX, hit.hitY, hit.hitZ)
+                    return
+                }
+                else -> Unit
             }
-            BlockType.CRAFTING_TABLE -> {
-                onOpenCraftingTable?.invoke(hit.hitX, hit.hitY, hit.hitZ)
-                return
-            }
-            BlockType.FURNACE, BlockType.FURNACE_LIT -> {
-                onOpenFurnace?.invoke(hit.hitX, hit.hitY, hit.hitZ)
-                return
-            }
-            else -> Unit
-        }
 
-        // 2. Tapping interactive Redstone/Mechanism blocks or igniting TNT with Flint & Steel
-        if (world.redstoneEngine.onInteractBlock(hit.hitX, hit.hitY, hit.hitZ, block, world)) {
-            onBlockPlaced?.invoke()
-            return
+            // 2. Tapping interactive Redstone/Mechanism blocks or igniting TNT with Flint & Steel
+            if (world.redstoneEngine.onInteractBlock(hit.hitX, hit.hitY, hit.hitZ, block, world)) {
+                if (hitBlock == BlockType.REPEATER) {
+                    val delay = world.redstoneEngine.getRepeaterState(hit.hitX, hit.hitY, hit.hitZ)?.delayTicks ?: 1
+                    onShowToast?.invoke("Repeater Delay: $delay tick${if (delay > 1) "s" else ""}")
+                }
+                onBlockPlaced?.invoke()
+                return
+            }
         }
 
         // 3. Holding food (Apple) & tapping -> play eat animation & crumbs
@@ -278,7 +294,7 @@ class GameRenderer(
             val pMinX = player.posX - player.HALF_WIDTH
             val pMaxX = player.posX + player.HALF_WIDTH
             val pMinY = player.posY
-            val pMaxY = player.posY + player.PLAYER_HEIGHT
+            val pMaxY = player.posY + player.currentHeight
             val pMinZ = player.posZ - player.HALF_WIDTH
             val pMaxZ = player.posZ + player.HALF_WIDTH
 
@@ -698,7 +714,8 @@ class GameRenderer(
                                 floor(player.posZ).toInt()
                             )
                             if (below != BlockType.AIR) {
-                                GameSoundEngine.play(GameSoundEngine.stepSoundFor(below))
+                                val stepVol = if (player.isCrouching) 0.35f else 1.0f
+                                GameSoundEngine.play(GameSoundEngine.stepSoundFor(below), volumeScale = stepVol)
                             }
                         }
                     }
@@ -825,7 +842,7 @@ class GameRenderer(
             // Fixed still camera looking across voxel terrain & sky horizon so drifting clouds and sun/moon/stars frame cleanly
             camX = -10.0f
             camZ = -10.0f
-            val surfaceAtCam = world.getTopSolidBlockY(camX.toInt(), camZ.toInt()).toFloat()
+            val surfaceAtCam = world.getTopSolidBlockY(floor(camX).toInt(), floor(camZ).toInt()).toFloat()
             camY = maxOf(surfaceAtCam + 5.5f, 27.5f)
 
             val lookTargetX = 16.0f
@@ -845,7 +862,9 @@ class GameRenderer(
                 val horizSpeedSq = player.velX * player.velX + player.velZ * player.velZ
                 val isMovingOnGround = viewBobbingEnabled && horizSpeedSq > 0.05f && player.isOnGround && !player.isFlying
 
-                val targetIntensity = if (isMovingOnGround) 1.0f else 0.0f
+                val targetIntensity = if (isMovingOnGround) {
+                    if (player.isCrouching) 0.45f else 1.0f
+                } else 0.0f
                 camBobIntensity += (targetIntensity - camBobIntensity) * (deltaSec * 8.0f).coerceIn(0f, 1f)
 
                 if (camBobIntensity > 0.005f) {
@@ -928,8 +947,8 @@ class GameRenderer(
         }
         if (maxRebuildThisFrame > 0) {
             val allChunksForRebuild = world.getAllChunks()
-            val refChunkX = (camX / Chunk.WIDTH).toInt()
-            val refChunkZ = (camZ / Chunk.DEPTH).toInt()
+            val refChunkX = floor(camX / Chunk.WIDTH).toInt()
+            val refChunkZ = floor(camZ / Chunk.DEPTH).toInt()
             repeat(maxRebuildThisFrame) {
                 var closestDirty: Chunk? = null
                 var bestDistSq = Int.MAX_VALUE

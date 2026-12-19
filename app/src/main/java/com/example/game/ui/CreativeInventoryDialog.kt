@@ -136,9 +136,15 @@ fun CreativeInventoryDialog(
     val latestCraft by rememberUpdatedState(craftSlots)
     val latestUpdateInventory by rememberUpdatedState(onUpdateInventory)
 
+    val craftFlushed = remember { booleanArrayOf(false) }
+
     fun flushCraftSlotsToInventory() {
+        if (craftFlushed[0]) return
         val leftover = latestCraft
-        if (leftover.all { it.isEmpty }) return
+        if (leftover.all { it.isEmpty }) {
+            craftFlushed[0] = true
+            return
+        }
         val nextHotbar = latestHotbar.toMutableList()
         val nextMain = latestMain.toMutableList()
         val remaining = MutableList(4) { ItemStack.EMPTY }
@@ -152,6 +158,7 @@ fun CreativeInventoryDialog(
                 }
             }
         }
+        craftFlushed[0] = true
         craftSlots = remaining
         latestUpdateInventory(nextHotbar, nextMain)
     }

@@ -271,7 +271,7 @@ class Chunk(val chunkX: Int, val chunkZ: Int) {
      * and dual-channel skyLight/blockLight vertex data.
      */
     fun buildMesh(world: VoxelWorld) {
-        val scratch = threadScratch.get()!!
+        val scratch = threadScratch.get() ?: MeshScratch().also { threadScratch.set(it) }
         val opaqueFloats = scratch.opaqueFloats
         val transFloats = scratch.transFloats
         opaqueFloats.clear()

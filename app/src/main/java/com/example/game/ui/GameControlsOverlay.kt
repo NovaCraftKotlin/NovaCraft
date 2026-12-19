@@ -112,6 +112,7 @@ fun GameControlsOverlay(
     var coordY by remember { mutableIntStateOf(floor(player.posY).toInt()) }
     var coordZ by remember { mutableIntStateOf(floor(player.posZ).toInt()) }
     var isFlyingHud by remember { mutableStateOf(player.isFlying) }
+    var isCrouchingHud by remember { mutableStateOf(player.isCrouching) }
     var isDayHud by remember { mutableStateOf(renderer.timeOfDay < 0.50f) }
 
     LaunchedEffect(player, renderer) {
@@ -120,6 +121,7 @@ fun GameControlsOverlay(
             coordY = floor(player.posY).toInt()
             coordZ = floor(player.posZ).toInt()
             isFlyingHud = player.isFlying
+            isCrouchingHud = player.isCrouching
             isDayHud = renderer.timeOfDay < 0.50f
             delay(100L)
         }
@@ -395,6 +397,20 @@ fun GameControlsOverlay(
                                     .padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
+                        if (isCrouchingHud) {
+                            Text(
+                                text = "CROUCH",
+                                color = Color(0xFFFFE58A),
+                                fontSize = 9.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier
+                                    .background(Color(0xAA4D3812))
+                                    .border(1.dp, McColors.GoldAccent)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                                    .testTag("hud_crouch_badge")
+                            )
+                        }
                     }
                 }
 
@@ -457,16 +473,22 @@ fun GameControlsOverlay(
                 }
             }
 
-            // ---------------- 4. SHARP ORE UI CROSS D-PAD ----------------
+            // ---------------- 4. SHARP ORE UI CROSS D-PAD (CENTER = CROUCH) ----------------
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(start = 14.dp, bottom = 14.dp)
             ) {
                 BedrockCrossDPad(
+                    isCrouching = isCrouchingHud,
                     onMove = { forward, right ->
                         player.inputForward = forward
                         player.inputRight = right
+                    },
+                    onToggleCrouch = {
+                        val next = player.toggleCrouch(renderer.world)
+                        isCrouchingHud = next
+                        GameSoundEngine.play(GameSound.UI_CLICK, volumeScale = if (next) 0.72f else 0.9f)
                     }
                 )
             }
@@ -480,11 +502,7 @@ fun GameControlsOverlay(
                 BedrockJumpButton(
                     isFlying = isFlyingHud,
                     onPressChanged = { pressed ->
-                        if (pressed) {
-                            player.inputJump = true
-                        } else if (player.isFlying) {
-                            player.inputJump = false
-                        }
+                        player.inputJump = pressed
                     },
                     onAccessibilityClick = { player.inputJump = true },
                     modifier = Modifier.testTag("action_jump")
@@ -717,22 +735,32 @@ private enum class DPadVisualArrow {
 
 @Composable
 private fun BedrockCrossDPad(
-    onMove: (forward: Float, right: Float) -> Unit
+    isCrouching: Boolean,
+    onMove: (forward: Float, right: Float) -> Unit,
+    onToggleCrouch: () -> Unit
 ) {
     val buttonSize = 58.dp
     var activeDirection by remember { mutableStateOf<String?>(null) }
     val latestOnMove by rememberUpdatedState(onMove)
+    val latestOnToggleCrouch by rememberUpdatedState(onToggleCrouch)
 
-    fun processPosition(offset: Offset, sizePx: Float) {
+    fun isInCenterSquare(offset: Offset, sizePx: Float): Boolean {
+        val halfCell = sizePx / 6f
+        val center = sizePx / 2f
+        return kotlin.math.abs(offset.x - center) <= halfCell &&
+            kotlin.math.abs(offset.y - center) <= halfCell
+    }
+
+    fun processPosition(offset: Offset, sizePx: Float): Boolean {
         val center = sizePx / 2f
         val dx = offset.x - center
         val dy = offset.y - center
         val dist = sqrt(dx * dx + dy * dy)
 
-        if (dist < sizePx * 0.16f) {
+        if (isInCenterSquare(offset, sizePx) || dist < sizePx * 0.16f) {
             activeDirection = "CENTER"
             latestOnMove(0f, 0f)
-            return
+            return true
         }
 
         val angleDeg = Math.toDegrees(kotlin.math.atan2(dy.toDouble(), dx.toDouble())).toFloat()
@@ -772,6 +800,7 @@ private fun BedrockCrossDPad(
                 latestOnMove(0.75f, 0.75f)
             }
         }
+        return false
     }
 
     Box(
@@ -783,16 +812,27 @@ private fun BedrockCrossDPad(
                     val down = awaitFirstDown(requireUnconsumed = true)
                     val pointerId = down.id
                     down.consume()
+                    val startedInCenter = processPosition(down.position, size.width.toFloat())
+                    var draggedOutOfCenter = false
+                    var endedUp = false
                     try {
-                        processPosition(down.position, size.width.toFloat())
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == pointerId } ?: break
                             change.consume()
-                            if (!change.pressed) break
-                            processPosition(change.position, size.width.toFloat())
+                            if (!change.pressed) {
+                                endedUp = true
+                                break
+                            }
+                            val inCenterNow = processPosition(change.position, size.width.toFloat())
+                            if (!inCenterNow) {
+                                draggedOutOfCenter = true
+                            }
                         }
                     } finally {
+                        if (startedInCenter && !draggedOutOfCenter && endedUp) {
+                            latestOnToggleCrouch()
+                        }
                         activeDirection = null
                         latestOnMove(0f, 0f)
                     }
@@ -819,7 +859,16 @@ private fun BedrockCrossDPad(
                 BedrockDPadSquare(
                     arrow = DPadVisualArrow.CENTER,
                     size = buttonSize,
-                    isPressed = activeDirection == "CENTER"
+                    isPressed = activeDirection == "CENTER",
+                    isCrouching = isCrouching,
+                    modifier = Modifier
+                        .testTag("action_crouch")
+                        .semantics {
+                            onClick(label = if (isCrouching) "Stand Up" else "Crouch") {
+                                latestOnToggleCrouch()
+                                true
+                            }
+                        }
                 )
                 BedrockDPadSquare(
                     arrow = DPadVisualArrow.RIGHT,
@@ -841,15 +890,34 @@ private fun BedrockCrossDPad(
 private fun BedrockDPadSquare(
     arrow: DPadVisualArrow,
     size: Dp,
-    isPressed: Boolean
+    isPressed: Boolean,
+    isCrouching: Boolean = false,
+    modifier: Modifier = Modifier
 ) {
-    val outerBorder = if (isPressed) McColors.EmeraldGlow else McColors.OuterBorder
-    val highlightColor = if (isPressed) Color(0xFF3E6E32) else Color(0xFF5D616B)
-    val baseColor = if (isPressed) Color(0xD42A3A26) else Color(0xAD202227)
-    val glyphColor = if (isPressed) Color(0xFFDCFFE0) else McColors.TextLight
+    val isCenterCrouched = arrow == DPadVisualArrow.CENTER && isCrouching
+    val outerBorder = when {
+        isPressed -> McColors.EmeraldGlow
+        isCenterCrouched -> McColors.GoldAccent
+        else -> McColors.OuterBorder
+    }
+    val highlightColor = when {
+        isPressed -> Color(0xFF3E6E32)
+        isCenterCrouched -> Color(0xFF9E7A26)
+        else -> Color(0xFF5D616B)
+    }
+    val baseColor = when {
+        isPressed -> Color(0xD42A3A26)
+        isCenterCrouched -> Color(0xD93E2F10)
+        else -> Color(0xAD202227)
+    }
+    val glyphColor = when {
+        isPressed -> Color(0xFFDCFFE0)
+        isCenterCrouched -> Color(0xFFFFE58A)
+        else -> McColors.TextLight
+    }
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(size)
             .background(outerBorder)
             .padding(1.5.dp)
@@ -863,11 +931,24 @@ private fun BedrockDPadSquare(
             val h = this.size.height
             when (arrow) {
                 DPadVisualArrow.CENTER -> {
-                    drawRect(
-                        color = glyphColor.copy(alpha = 0.65f),
-                        topLeft = Offset(w * 0.36f, h * 0.36f),
-                        size = androidx.compose.ui.geometry.Size(w * 0.28f, h * 0.28f)
-                    )
+                    // Crisp crouch chevron icon (Minecraft Bedrock sneak diamond/bars)
+                    val p = Path().apply {
+                        moveTo(w * 0.50f, h * 0.16f)
+                        lineTo(w * 0.84f, h * 0.50f)
+                        lineTo(w * 0.50f, h * 0.84f)
+                        lineTo(w * 0.16f, h * 0.50f)
+                        close()
+                    }
+                    if (isCrouching) {
+                        drawPath(p, color = glyphColor)
+                    } else {
+                        drawPath(p, color = glyphColor.copy(alpha = 0.85f), style = Stroke(width = 2.4f))
+                        drawRect(
+                            color = glyphColor.copy(alpha = 0.72f),
+                            topLeft = Offset(w * 0.40f, h * 0.40f),
+                            size = androidx.compose.ui.geometry.Size(w * 0.20f, h * 0.20f)
+                        )
+                    }
                 }
                 DPadVisualArrow.UP -> {
                     val p = Path().apply {
